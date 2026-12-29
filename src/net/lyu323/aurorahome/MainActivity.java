@@ -120,6 +120,10 @@ public class MainActivity extends Activity {
     private boolean startInScroll;
     private boolean everResumed;
     private boolean horizontalTransition;
+    private boolean dragActive;
+    private float dragStartY;
+    private float drawerDragFrom;
+    private int dragHeight;
     private boolean receiverOn = false;
 
     private final Runnable tick = new Runnable() {
@@ -305,7 +309,7 @@ public class MainActivity extends Activity {
         searchBox.setOnEditorActionListener(new TextView.OnEditorActionListener() {
             @Override public boolean onEditorAction(TextView v, int actionId, android.view.KeyEvent ev) {
                 if (!drawerApps.isEmpty())
-                    Apps.launch(MainActivity.this, drawerApps.get(0), p.appAnim() ? v : null);
+                    launchEntry(drawerApps.get(0), v);
                 return true;
             }
         });
@@ -774,6 +778,14 @@ public class MainActivity extends Activity {
             icon.setLayoutParams(new LinearLayout.LayoutParams(size, size));
             icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
             Apps.icon(MainActivity.this, e, icon);
+            if (Apps.isFolder(e)) {
+                GradientDrawable gd = new GradientDrawable();
+                gd.setColor(Theme.withAlpha(Theme.ACCENTS[p.accent()], 70));
+                gd.setCornerRadius(p.corner() * 0.7f * dens);
+                gd.setStroke(Math.max(1, dp(1)), Theme.withAlpha(Theme.ACCENTS[p.accent()], 190));
+                icon.setImageDrawable(gd);
+                icon.setPadding(dp(8), dp(8), dp(8), dp(8));
+            } else icon.setPadding(0, 0, 0, 0);
             label.setText(e.label);
             label.setTextColor(Theme.text(p.darkText()));
             item.setClickable(true);
@@ -791,7 +803,7 @@ public class MainActivity extends Activity {
             });
             item.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View x) {
-                    Apps.launch(MainActivity.this, e, p.appAnim() ? x : null);
+                    launchEntry(e, x);
                 }
             });
             item.setOnLongClickListener(new View.OnLongClickListener() {
@@ -848,10 +860,22 @@ public class MainActivity extends Activity {
     private List<Apps.Entry> resolve(List<String> comps) {
         List<Apps.Entry> out = new ArrayList<>();
         for (String c : comps) {
+            if (c != null && c.startsWith("folder:")) {
+                String[] f = p.folder(c.substring("folder:".length()));
+                if (f != null) out.add(Apps.folder(f[0], f[1]));
+                continue;
+            }
             Apps.Entry e = Apps.find(apps, c);
             if (e != null && !e.pkg.equals(getPackageName())) out.add(e);
         }
         return out;
+    }
+
+    /** 统一启动入口：虚拟文件夹弹面板，真实应用走系统缩放展开动画。 */
+    private void launchEntry(Apps.Entry e, View source) {
+        if (e == null) return;
+        if (Apps.isFolder(e)) { openFolder(Apps.folderId(e)); return; }
+        Apps.launch(this, e, p.appAnim() ? source : null);
     }
 
     private void filterDrawer() {
@@ -888,7 +912,7 @@ public class MainActivity extends Activity {
             item.addView(icon);
             item.addView(label, new LinearLayout.LayoutParams(-1, -2));
             item.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View x) { Apps.launch(MainActivity.this, e, p.appAnim() ? x : null); }
+                @Override public void onClick(View x) { launchEntry(e, x); }
             });
             item.setOnLongClickListener(new View.OnLongClickListener() {
                 @Override public boolean onLongClick(View x) { showMenu(x, e); return true; }
@@ -915,10 +939,16 @@ public class MainActivity extends Activity {
         m.getMenu().add(0, 6, 5, R.string.menu_uninstall);
         m.getMenu().add(0, 7, 6, R.string.sys_set_default);
         m.getMenu().add(0, 8, 7, R.string.sys_back_to_system);
+        m.getMenu().add(0, 9, 8, R.string.batch_title);
+        m.getMenu().add(0, 10, 9, Apps.isFolder(e) ? R.string.folder_dissolve : R.string.folder_create);
+        if (!Apps.isFolder(e)) {
+            m.getMenu().add(0, 11, 10, R.string.page_prev);
+            m.getMenu().add(0, 12, 11, R.string.page_next);
+        }
         m.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
             @Override public boolean onMenuItemClick(android.view.MenuItem item) {
                 switch (item.getItemId()) {
-                    case 1: Apps.launch(MainActivity.this, e, p.appAnim() ? anchor : null); break;
+                    case 1: launchEntry(e, anchor); break;
                     case 2: {
                         List<String> l = p.pinned();
                         if (l.contains(e.comp)) l.remove(e.comp); else l.add(e.comp);
@@ -936,10 +966,17 @@ public class MainActivity extends Activity {
                         if (!l.contains(e.comp)) l.add(e.comp);
                         p.hidden(l); refreshApps(); break;
                     }
-                    case 5: Apps.info(MainActivity.this, e); break;
-                    case 6: Apps.uninstall(MainActivity.this, e); break;
+                    case 5: if (!Apps.isFolder(e)) Apps.info(MainActivity.this, e); break;
+                    case 6: if (!Apps.isFolder(e)) Apps.uninstall(MainActivity.this, e); break;
                     case 7: SystemLinks.setAsDefault(MainActivity.this); break;
                     case 8: SystemLinks.openHomeChooser(MainActivity.this); break;
+                    case 9: showBatchPicker(); break;
+                    case 10:
+                        if (Apps.isFolder(e)) { p.removeFolder(Apps.folderId(e)); refreshApps(); }
+                        else createFolderWith(new ArrayList<>(java.util.Collections.singletonList(e.comp)));
+                        break;
+                    case 11: movePage(e, -1); break;
+                    case 12: movePage(e, 1); break;
                     default: break;
                 }
                 return true;
@@ -976,27 +1013,39 @@ public class MainActivity extends Activity {
         return r;
     }
 
+    /** 复用圆点 View：切页时只改颜色/大小，不 removeAllViews + new，避免 GC 卡顿。 */
     private void updateDots(LinearLayout row, final Pager pager, int count, int current) {
         if (row == null) return;
-        row.removeAllViews();
+        if (row.getChildCount() != count) {
+            row.removeAllViews();
+            int accent = Theme.ACCENTS[p.accent()];
+            for (int i = 0; i < count; i++) {
+                final int idx = i;
+                View d = new View(this);
+                GradientDrawable g = new GradientDrawable();
+                g.setShape(GradientDrawable.OVAL);
+                g.setColor(Theme.withAlpha(accent, 90));
+                d.setBackground(g);
+                int s = dp(5);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(s, s);
+                lp.leftMargin = dp(4);
+                lp.rightMargin = dp(4);
+                d.setClickable(true);
+                d.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View x) { pager.goTo(idx, true); }
+                });
+                row.addView(d, lp);
+            }
+        }
         int accent = Theme.ACCENTS[p.accent()];
-        for (int i = 0; i < count; i++) {
-            final int idx = i;
-            View d = new View(this);
-            GradientDrawable g = new GradientDrawable();
-            g.setShape(GradientDrawable.OVAL);
+        for (int i = 0; i < row.getChildCount(); i++) {
+            View d = row.getChildAt(i);
             boolean on = i == current;
+            GradientDrawable g = (GradientDrawable) d.getBackground();
             g.setColor(on ? accent : Theme.withAlpha(accent, 90));
-            d.setBackground(g);
             int s = on ? dp(7) : dp(5);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(s, s);
-            lp.leftMargin = dp(4);
-            lp.rightMargin = dp(4);
-            d.setClickable(true);
-            d.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View x) { pager.goTo(idx, true); }
-            });
-            row.addView(d, lp);
+            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) d.getLayoutParams();
+            if (lp.width != s) { lp.width = s; lp.height = s; d.setLayoutParams(lp); }
         }
     }
 
@@ -1189,6 +1238,12 @@ public class MainActivity extends Activity {
                 ib.setCornerRadius(p.corner() * 0.55f * dens);
                 ic.setBackground(ib);
                 Apps.icon(this, e, ic);
+                if (Apps.isFolder(e)) {
+                    GradientDrawable gd = new GradientDrawable();
+                    gd.setColor(Theme.withAlpha(Theme.ACCENTS[p.accent()], 70));
+                    gd.setCornerRadius(p.corner() * 0.7f * dens);
+                    ic.setImageDrawable(gd);
+                }
                 TextView lb = new TextView(this);
                 lb.setText(e.label);
                 lb.setTextSize(9f);
@@ -1203,7 +1258,7 @@ public class MainActivity extends Activity {
                 item.addView(lb, ll);
                 item.setClickable(true);
                 item.setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View x) { Apps.launch(MainActivity.this, e, x); }
+                    @Override public void onClick(View x) { launchEntry(e, x); }
                 });
                 r.addView(item, new LinearLayout.LayoutParams(0, -2, 1f));
             }
@@ -1313,6 +1368,161 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    // ---------- 桌面文件夹 / 批量选择 / 跨页移动 ----------
+
+    private void openFolder(final String id) {
+        final String[] f = p.folder(id);
+        if (f == null) return;
+        final List<Apps.Entry> members = resolve(p.folderComps(id));
+        CharSequence[] names = new CharSequence[members.size()];
+        for (int i = 0; i < members.size(); i++) names[i] = members.get(i).label;
+        android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(this)
+                .setTitle(f[1])
+                .setItems(names, new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                        if (w >= 0 && w < members.size()) launchEntry(members.get(w), null);
+                    }
+                })
+                .setPositiveButton(R.string.folder_add, new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) { showAddToFolder(id); }
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .setNeutralButton(R.string.folder_dissolve, new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                        p.removeFolder(id);
+                        refreshApps();
+                    }
+                });
+        b.show();
+    }
+
+    private void showAddToFolder(final String id) {
+        final List<String> has = p.folderComps(id);
+        final List<Apps.Entry> all = new ArrayList<>();
+        for (Apps.Entry e : visibleApps) if (!has.contains(e.comp)) all.add(e);
+        CharSequence[] names = new CharSequence[all.size()];
+        for (int i = 0; i < all.size(); i++) names[i] = all.get(i).label;
+        final boolean[] checked = new boolean[all.size()];
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(R.string.folder_add)
+                .setMultiChoiceItems(names, checked,
+                        new android.content.DialogInterface.OnMultiChoiceClickListener() {
+                            @Override public void onClick(android.content.DialogInterface d, int w, boolean on) {
+                                checked[w] = on;
+                            }
+                        })
+                .setPositiveButton(R.string.ok, new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                        List<String> comps = new ArrayList<>(has);
+                        for (int i = 0; i < checked.length; i++)
+                            if (checked[i] && !comps.contains(all.get(i).comp)) comps.add(all.get(i).comp);
+                        String[] f = p.folder(id);
+                        p.putFolder(id, f == null ? "文件夹" : f[1], comps);
+                        List<String> pin = p.pinned();
+                        for (String c : comps) pin.remove(c);
+                        p.pinned(pin);
+                        refreshApps();
+                    }
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    private void createFolderWith(List<String> comps) {
+        if (comps == null || comps.isEmpty()) return;
+        String id = p.newFolderId();
+        p.putFolder(id, getString(R.string.folder_default) + " " + id.substring(1), comps);
+        List<String> pin = p.pinned();
+        for (String c : comps) pin.remove(c);
+        if (!pin.contains("folder:" + id)) pin.add("folder:" + id);
+        p.pinned(pin);
+        refreshApps();
+        Toast.makeText(this, R.string.folder_created, Toast.LENGTH_SHORT).show();
+    }
+
+    /** 对应系统桌面的「批量选择图标」：勾选多个应用后一次性操作。 */
+    private void showBatchPicker() {
+        final List<Apps.Entry> all = new ArrayList<>(visibleApps);
+        CharSequence[] names = new CharSequence[all.size()];
+        for (int i = 0; i < all.size(); i++) names[i] = all.get(i).label;
+        final boolean[] checked = new boolean[all.size()];
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(R.string.batch_title)
+                .setMultiChoiceItems(names, checked,
+                        new android.content.DialogInterface.OnMultiChoiceClickListener() {
+                            @Override public void onClick(android.content.DialogInterface d, int w, boolean on) {
+                                checked[w] = on;
+                            }
+                        })
+                .setPositiveButton(R.string.batch_next, new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                        final List<String> comps = new ArrayList<>();
+                        for (int i = 0; i < checked.length; i++) if (checked[i]) comps.add(all.get(i).comp);
+                        if (!comps.isEmpty()) showBatchAction(comps);
+                    }
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    private void showBatchAction(final List<String> comps) {
+        final String[] ops = {
+                getString(R.string.batch_pin), getString(R.string.batch_dock),
+                getString(R.string.batch_hide), getString(R.string.batch_folder),
+        };
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(getString(R.string.batch_action) + " · " + comps.size())
+                .setItems(ops, new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                        List<String> l;
+                        switch (w) {
+                            case 0:
+                                l = p.pinned();
+                                for (String c : comps) if (!l.contains(c)) l.add(c);
+                                p.pinned(l);
+                                break;
+                            case 1:
+                                l = p.dock();
+                                for (String c : comps) { l.remove(c); l.add(0, c); }
+                                while (l.size() > 5) l.remove(l.size() - 1);
+                                p.dock(l);
+                                break;
+                            case 2:
+                                l = p.hidden();
+                                for (String c : comps) if (!l.contains(c)) l.add(c);
+                                p.hidden(l);
+                                break;
+                            case 3:
+                                createFolderWith(comps);
+                                return;
+                            default: return;
+                        }
+                        refreshApps();
+                        Toast.makeText(MainActivity.this, R.string.batch_done, Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    /** 对应系统桌面的「长按拖动缩略图可调整页面顺序」：把图标搬到相邻页。 */
+    private void movePage(Apps.Entry e, int dir) {
+        List<String> l = p.pinned();
+        int idx = l.indexOf(e.comp);
+        if (idx < 0) return;
+        int per = Math.max(1, p.cols() * 4);
+        int to = idx + dir * per;
+        if (to < 0) to = 0;
+        if (to > l.size() - 1) to = l.size() - 1;
+        if (to == idx) return;
+        l.remove(idx);
+        l.add(to, e.comp);
+        p.pinned(l);
+        refreshApps();
+        Toast.makeText(this, dir < 0 ? R.string.page_prev : R.string.page_next, Toast.LENGTH_SHORT).show();
+    }
+
+
     /** 长按空白处：现代桌面该有的快捷菜单，不再是直接跳自定义页。 */
     private void showHomeMenu() {
         final String[] items = {
@@ -1321,6 +1531,7 @@ public class MainActivity extends Activity {
                 getString(R.string.vivo_desktop_settings),
                 getString(R.string.sys_back_to_system),
                 getString(R.string.sys_set_default),
+                getString(R.string.batch_title),
         };
         new android.app.AlertDialog.Builder(this)
                 .setTitle(R.string.home_menu_title)
@@ -1332,6 +1543,7 @@ public class MainActivity extends Activity {
                             case 2: SystemLinks.tryDesktopSettings(MainActivity.this); break;
                             case 3: SystemLinks.openHomeChooser(MainActivity.this); break;
                             case 4: SystemLinks.setAsDefault(MainActivity.this); break;
+                            case 5: showBatchPicker(); break;
                             default: break;
                         }
                     }
@@ -1506,40 +1718,66 @@ public class MainActivity extends Activity {
 
     // ---------- 统一动效（GPU 合成层，不触发子 View 重绘） ----------
 
+    /**
+     * v1.4.0：不再把整层 alpha 从 0 拉到 1，也不做 scale —— 那会让整屏图标在
+     * 每次切页/进出场时集体「闪一下」。只做纯位移（必要时轻微 0.94→1 的 alpha），
+     * 始终是硬件层 translation，由合成器插值，不重绘任何子 View。
+     */
     private void animateOverlayIn(View v, float fromY, long dur) {
-        if (!p.anim()) { v.setAlpha(1f); v.setTranslationY(0f); v.setScaleX(1f); v.setScaleY(1f); return; }
+        if (!p.anim()) { resetOverlay(v); return; }
         v.animate().cancel();
         v.setLayerType(View.LAYER_TYPE_HARDWARE, null);
-        v.setAlpha(0f);
+        v.setAlpha(0.9f);
+        v.setScaleX(1f);
+        v.setScaleY(1f);
         v.setTranslationY(horizontalTransition ? 0f : fromY);
         v.setTranslationX(horizontalTransition ? dp(64) : 0f);
-        v.setScaleX(0.985f);
-        v.setScaleY(0.985f);
-        v.animate().alpha(1f).translationY(0f).translationX(0f).scaleX(1f).scaleY(1f)
+        v.animate().alpha(1f).translationY(0f).translationX(0f)
                 .setDuration(dur)
-                .setInterpolator(new android.view.animation.DecelerateInterpolator(1.4f))
+                .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
                 .withEndAction(new Runnable() {
                     @Override public void run() { v.setLayerType(View.LAYER_TYPE_NONE, null); }
                 }).start();
     }
 
     private void animateOverlayOut(final View v) {
-        if (!p.anim()) { v.setVisibility(View.GONE); return; }
+        if (!p.anim()) { v.setVisibility(View.GONE); resetOverlay(v); return; }
         v.animate().cancel();
         v.setLayerType(View.LAYER_TYPE_HARDWARE, null);
-        v.animate().alpha(0f).translationY(horizontalTransition ? 0f : dp(26))
+        v.animate().alpha(0.92f)
+                .translationY(horizontalTransition ? 0f : dp(26))
                 .translationX(horizontalTransition ? dp(48) : 0f)
-                .scaleX(0.99f).scaleY(0.99f)
                 .setDuration(170)
                 .setInterpolator(new android.view.animation.AccelerateInterpolator(1.2f))
                 .withEndAction(new Runnable() {
                     @Override public void run() {
                         v.setVisibility(View.GONE);
-                        v.setAlpha(1f);
-                        v.setTranslationY(0f);
-                        v.setTranslationX(0f);
-                        v.setScaleX(1f);
-                        v.setScaleY(1f);
+                        resetOverlay(v);
+                        v.setLayerType(View.LAYER_TYPE_NONE, null);
+                    }
+                }).start();
+    }
+
+    private void resetOverlay(View v) {
+        if (v == null) return;
+        v.setAlpha(1f);
+        v.setTranslationY(0f);
+        v.setTranslationX(0f);
+        v.setScaleX(1f);
+        v.setScaleY(1f);
+    }
+
+    /** 拖拽结束后的弹性吸附：只动画 translation，不碰 alpha。 */
+    private void settleOverlay(final View v, float from, float to, final boolean show) {
+        v.animate().cancel();
+        v.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        v.setTranslationY(from);
+        v.animate().translationY(to).setDuration(230)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
+                .withEndAction(new Runnable() {
+                    @Override public void run() {
+                        if (!show) v.setVisibility(View.GONE);
+                        resetOverlay(v);
                         v.setLayerType(View.LAYER_TYPE_NONE, null);
                     }
                 }).start();
@@ -1548,10 +1786,11 @@ public class MainActivity extends Activity {
     private void animateHomeIn() {
         if (!p.anim() || homeLayer == null) return;
         homeLayer.animate().cancel();
-        homeLayer.setAlpha(0.72f);
-        homeLayer.setScaleX(1.02f);
-        homeLayer.setScaleY(1.02f);
-        homeLayer.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(280)
+        // 只做极轻的缩放，不改 alpha：从应用返回时不会看到整屏图标闪一下
+        homeLayer.setAlpha(1f);
+        homeLayer.setScaleX(1.012f);
+        homeLayer.setScaleY(1.012f);
+        homeLayer.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(240)
                 .setInterpolator(new android.view.animation.DecelerateInterpolator(1.5f)).start();
     }
 
@@ -1599,6 +1838,10 @@ public class MainActivity extends Activity {
             case MotionEvent.ACTION_DOWN:
                 downX = rx;
                 downY = ry;
+                dragStartY = ry;
+                dragActive = false;
+                dragHeight = root.getHeight() > 0 ? root.getHeight()
+                        : getResources().getDisplayMetrics().heightPixels;
                 twoFingerDown = false;
                 twoFingerDone = false;
                 startInPager = inside(pinnedPager, rx, ry) || inside(drawerPager, rx, ry);
@@ -1620,9 +1863,50 @@ public class MainActivity extends Activity {
                     }
                     return true;
                 }
+
+                // ① 抽屉跟手拖拽：手指走多少，抽屉就跟着走多少（GPU 合成层 translation）
+                if (dragActive) {
+                    float ty = clamp(drawerDragFrom + (ry - dragStartY), 0f, (float) dragHeight);
+                    drawer.setTranslationY(ty);
+                    return true;
+                }
+                float mdy = ry - dragStartY;
+                boolean overlaysNow = drawer.getVisibility() == View.VISIBLE
+                        || diy.getVisibility() == View.VISIBLE;
+                boolean upOk = (p.gesture() == 0 || p.gesture() == 2) && mdy < -dp(24)
+                        && feedDetector && !startInScroll && !isLeftScreenVisible()
+                        && !overlaysNow;
+                boolean downOk = mdy > dp(24) && drawer.getVisibility() == View.VISIBLE;
+                if (upOk || downOk) {
+                    horizontalTransition = false;
+                    dragActive = true;
+                    drawer.animate().cancel();
+                    drawerDragFrom = upOk ? dragHeight : 0f;
+                    if (upOk) {
+                        homeLayer.setVisibility(View.GONE);
+                        drawer.setVisibility(View.VISIBLE);
+                        resetOverlay(drawer);
+                        drawer.setAlpha(1f);
+                        drawer.setTranslationY((float) dragHeight);
+                        if (drawerPager != null) drawerPager.goTo(0, false);
+                        filterDrawer(); // 只在拖拽开始时算一次，不在每帧重算列表
+                    }
+                    drawer.setTranslationY(clamp(drawerDragFrom + mdy, 0f, (float) dragHeight));
+                    return true;
+                }
                 break;
             case MotionEvent.ACTION_UP: {
                 if (twoFingerDone) { twoFingerDown = false; return true; }
+                // ② 拖拽抬手：按位置弹性吸附，全程不重建列表、不改 alpha
+                if (dragActive) {
+                    dragActive = false;
+                    float cur = drawer.getTranslationY();
+                    boolean show = cur < dragHeight * 0.48f;
+                    settleOverlay(drawer, cur, show ? 0f : (float) dragHeight, show);
+                    if (!show) homeLayer.setVisibility(View.VISIBLE);
+                    updateDefaultState();
+                    return true;
+                }
                 float dx = rx - downX, dy = ry - downY;
                 boolean overlays = drawer.getVisibility() == View.VISIBLE
                         || diy.getVisibility() == View.VISIBLE;
@@ -1630,8 +1914,7 @@ public class MainActivity extends Activity {
                 boolean horiz = Math.abs(dx) > dp(95) && Math.abs(dx) > Math.abs(dy) * 1.3f;
                 boolean vert = Math.abs(dy) > dp(80) && Math.abs(dy) > Math.abs(dx) * 1.2f;
 
-                // ① 水平：只有起点不在 Pager / ScrollView 内才用于「主屏↔抽屉」切换；
-                //    Pager 内部的水平手势完全交给分页容器，避免互相抢事件。
+                // ③ 水平：只有起点不在 Pager / ScrollView 内才用于「主屏↔抽屉」切换
                 if (horiz && (mode == 1 || mode == 2) && !startInPager && !startInScroll) {
                     if (dx < 0 && !overlays) openDrawer(true);
                     else if (dx > 0 && drawer.getVisibility() == View.VISIBLE) {
@@ -1641,19 +1924,20 @@ public class MainActivity extends Activity {
                     break;
                 }
 
-                // ② 垂直：必须在非交互空白区起手，且不能落在左屏 / 任何滚动容器内。
-                //    这就是「负一屏上划莫名其妙打开全部应用」的真因：旧版 ACTION_UP
-                //    完全没做起点门控，左屏 ScrollView 里滚动内容也会触发 openDrawer。
-                if (vert && feedDetector && !startInScroll && !isLeftScreenVisible()) {
-                    if ((mode == 0 || mode == 2) && dy < 0 && !overlays) openDrawer(false);
-                    else if (dy > 0 && overlays) closeOverlays();
-                }
+                // ④ 垂直兜底：上划开抽屉已由拖拽接管；这里只处理面板下滑关闭。
+                //    左屏 / 滚动容器内的上划只滚内容，不再误开全部应用。
+                if (vert && feedDetector && !startInScroll && !isLeftScreenVisible()
+                        && dy > 0 && overlays) closeOverlays();
                 break;
             }
             default: break;
         }
         if (feedDetector) detector.onTouchEvent(ev);
         return super.dispatchTouchEvent(ev);
+    }
+
+    private static float clamp(float v, float lo, float hi) {
+        return v < lo ? lo : (v > hi ? hi : v);
     }
 
     private static boolean inside(View v, float rx, float ry) {
