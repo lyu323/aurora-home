@@ -22,6 +22,8 @@ import java.util.concurrent.Executors;
 /**
  * 应用列表：一次性枚举 LAUNCHER Activity，图标异步加载并缓存。
  * 只读 PackageManager，不改系统状态；卸载走系统标准 ACTION_DELETE 界面。
+ * v1.1.0：去掉 FLAG_ACTIVITY_RESET_TASK_IF_NEEDED —— 它会把目标 Activity 迁移到别的
+ * task 并重置 launcher task，配合 clearTaskOnLaunch 会让按 Home 时回到系统桌面。
  */
 public final class Apps {
 
@@ -101,7 +103,7 @@ public final class Apps {
             Intent i = new Intent(Intent.ACTION_MAIN)
                     .addCategory(Intent.CATEGORY_LAUNCHER)
                     .setComponent(cn)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             c.startActivity(i);
         } catch (Throwable ignored) { }
     }
