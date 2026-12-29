@@ -46,6 +46,9 @@ import android.widget.Toast;
 import java.io.InputStream;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -113,6 +116,10 @@ public class MainActivity extends Activity {
     private float twoFingerStartY;
     private boolean twoFingerDown;
     private boolean twoFingerDone;
+    private boolean startInPager;
+    private boolean startInScroll;
+    private boolean everResumed;
+    private boolean horizontalTransition;
     private boolean receiverOn = false;
 
     private final Runnable tick = new Runnable() {
@@ -159,7 +166,7 @@ public class MainActivity extends Activity {
         detector = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
             @Override public void onLongPress(MotionEvent e) {
                 if (drawer.getVisibility() != View.VISIBLE && diy.getVisibility() != View.VISIBLE)
-                    openDiy();
+                    showHomeMenu();
             }
         });
 
@@ -297,7 +304,8 @@ public class MainActivity extends Activity {
         });
         searchBox.setOnEditorActionListener(new TextView.OnEditorActionListener() {
             @Override public boolean onEditorAction(TextView v, int actionId, android.view.KeyEvent ev) {
-                if (!drawerApps.isEmpty()) Apps.launch(MainActivity.this, drawerApps.get(0));
+                if (!drawerApps.isEmpty())
+                    Apps.launch(MainActivity.this, drawerApps.get(0), p.appAnim() ? v : null);
                 return true;
             }
         });
@@ -353,14 +361,7 @@ public class MainActivity extends Activity {
         // 壁纸
         LinearLayout c2 = card(v, getString(R.string.diy_wallpaper));
         c2.addView(button(getString(R.string.diy_wallpaper), new View.OnClickListener() {
-            @Override public void onClick(View x) {
-                try {
-                    startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                            .addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")
-                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
-                                    | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), REQ_WALL);
-                } catch (Throwable ignored) { }
-            }
+            @Override public void onClick(View x) { pickWallpaper(); }
         }), new LinearLayout.LayoutParams(-1, -2));
         c2.addView(button(getString(R.string.diy_wallpaper_clear), new View.OnClickListener() {
             @Override public void onClick(View x) { p.wall(""); applyAll(); }
@@ -421,6 +422,57 @@ public class MainActivity extends Activity {
             @Override public void set(boolean v) { p.anim(v); }
             @Override public void changed() { }
         }, getString(R.string.on), getString(R.string.off));
+
+        // 交互与手势（v1.3.0）
+        LinearLayout cg = card(v, getString(R.string.gesture_title));
+        TextView gLb = new TextView(this);
+        gLb.setText(R.string.gesture_drawer);
+        gLb.setTextSize(11f);
+        cg.addView(gLb, new LinearLayout.LayoutParams(-1, -2));
+        subTexts.add(gLb);
+        LinearLayout gRow = new LinearLayout(this);
+        gRow.setOrientation(LinearLayout.HORIZONTAL);
+        String[] gNames = {getString(R.string.gesture_up), getString(R.string.gesture_lr), getString(R.string.gesture_both)};
+        for (int m = 0; m < 3; m++) {
+            final int mode = m;
+            gRow.addView(button(gNames[m], new View.OnClickListener() {
+                @Override public void onClick(View x) {
+                    p.gesture(mode);
+                    Toast.makeText(MainActivity.this, gNames[mode], Toast.LENGTH_SHORT).show();
+                }
+            }), new LinearLayout.LayoutParams(0, -2, 1f));
+        }
+        cg.addView(gRow, new LinearLayout.LayoutParams(-1, -2));
+        addToggle(cg, getString(R.string.gesture_pages), new ToggleTarget() {
+            @Override public boolean value() { return p.swipePages(); }
+            @Override public void set(boolean v) { p.swipePages(v); }
+            @Override public void changed() { rebuildPinnedPages(); rebuildDrawerPages(); }
+        }, getString(R.string.on), getString(R.string.off));
+        addToggle(cg, getString(R.string.gesture_app_anim), new ToggleTarget() {
+            @Override public boolean value() { return p.appAnim(); }
+            @Override public void set(boolean v) { p.appAnim(v); }
+            @Override public void changed() { }
+        }, getString(R.string.on), getString(R.string.off));
+        TextView sLb = new TextView(this);
+        sLb.setText(R.string.sort_title);
+        sLb.setTextSize(11f);
+        cg.addView(sLb, new LinearLayout.LayoutParams(-1, -2));
+        subTexts.add(sLb);
+        LinearLayout sRow = new LinearLayout(this);
+        sRow.setOrientation(LinearLayout.HORIZONTAL);
+        sRow.addView(button(getString(R.string.sort_name), new View.OnClickListener() {
+            @Override public void onClick(View x) { p.sort(0); refreshApps(); }
+        }), new LinearLayout.LayoutParams(0, -2, 1f));
+        sRow.addView(button(getString(R.string.sort_recent), new View.OnClickListener() {
+            @Override public void onClick(View x) { p.sort(1); refreshApps(); }
+        }), new LinearLayout.LayoutParams(0, -2, 1f));
+        cg.addView(sRow, new LinearLayout.LayoutParams(-1, -2));
+        TextView gh = new TextView(this);
+        gh.setText(R.string.gesture_hint);
+        gh.setTextSize(10f);
+        gh.setLineSpacing(dp(3), 1f);
+        cg.addView(gh, new LinearLayout.LayoutParams(-1, -2));
+        subTexts.add(gh);
 
         // 应用与系统
         LinearLayout c5 = card(v, getString(R.string.diy_pinned));
@@ -724,8 +776,23 @@ public class MainActivity extends Activity {
             Apps.icon(MainActivity.this, e, icon);
             label.setText(e.label);
             label.setTextColor(Theme.text(p.darkText()));
+            item.setClickable(true);
+            item.setOnTouchListener(new View.OnTouchListener() {
+                @Override public boolean onTouch(View v, MotionEvent ev) {
+                    if (!p.anim()) return false;
+                    if (ev.getActionMasked() == MotionEvent.ACTION_DOWN)
+                        v.animate().scaleX(0.9f).scaleY(0.9f).setDuration(90).start();
+                    else if (ev.getActionMasked() == MotionEvent.ACTION_UP
+                            || ev.getActionMasked() == MotionEvent.ACTION_CANCEL)
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(140)
+                                .setInterpolator(new android.view.animation.DecelerateInterpolator(1.4f)).start();
+                    return false;
+                }
+            });
             item.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View x) { Apps.launch(MainActivity.this, e); }
+                @Override public void onClick(View x) {
+                    Apps.launch(MainActivity.this, e, p.appAnim() ? x : null);
+                }
             });
             item.setOnLongClickListener(new View.OnLongClickListener() {
                 @Override public boolean onLongClick(View x) { showMenu(x, e); return true; }
@@ -762,6 +829,14 @@ public class MainActivity extends Activity {
         for (Apps.Entry e : apps) {
             if (e.pkg.equals(getPackageName())) continue;
             if (!hidden.contains(e.comp)) visibleApps.add(e);
+        }
+        if (p.sort() == 1) {
+            Collections.sort(visibleApps, new Comparator<Apps.Entry>() {
+                @Override public int compare(Apps.Entry a, Apps.Entry b) {
+                    return a.installed == b.installed ? a.label.compareToIgnoreCase(b.label)
+                            : (a.installed > b.installed ? -1 : 1);
+                }
+            });
         }
         pinnedApps = resolve(p.pinned());
         dockApps = resolve(p.dock());
@@ -813,7 +888,7 @@ public class MainActivity extends Activity {
             item.addView(icon);
             item.addView(label, new LinearLayout.LayoutParams(-1, -2));
             item.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View x) { Apps.launch(MainActivity.this, e); }
+                @Override public void onClick(View x) { Apps.launch(MainActivity.this, e, p.appAnim() ? x : null); }
             });
             item.setOnLongClickListener(new View.OnLongClickListener() {
                 @Override public boolean onLongClick(View x) { showMenu(x, e); return true; }
@@ -843,7 +918,7 @@ public class MainActivity extends Activity {
         m.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
             @Override public boolean onMenuItemClick(android.view.MenuItem item) {
                 switch (item.getItemId()) {
-                    case 1: Apps.launch(MainActivity.this, e); break;
+                    case 1: Apps.launch(MainActivity.this, e, p.appAnim() ? anchor : null); break;
                     case 2: {
                         List<String> l = p.pinned();
                         if (l.contains(e.comp)) l.remove(e.comp); else l.add(e.comp);
@@ -873,6 +948,15 @@ public class MainActivity extends Activity {
         m.show();
     }
 
+    private void pickWallpaper() {
+        try {
+            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), REQ_WALL);
+        } catch (Throwable ignored) { }
+    }
+
     // ---------- 分页 / 左屏 / 系统修复 ----------
 
     /** 左屏卡：单独登记，重建时清空，避免滑杆反复刷新导致引用无限累积。 */
@@ -892,11 +976,12 @@ public class MainActivity extends Activity {
         return r;
     }
 
-    private void updateDots(LinearLayout row, int count, int current) {
+    private void updateDots(LinearLayout row, final Pager pager, int count, int current) {
         if (row == null) return;
         row.removeAllViews();
         int accent = Theme.ACCENTS[p.accent()];
         for (int i = 0; i < count; i++) {
+            final int idx = i;
             View d = new View(this);
             GradientDrawable g = new GradientDrawable();
             g.setShape(GradientDrawable.OVAL);
@@ -907,8 +992,26 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(s, s);
             lp.leftMargin = dp(4);
             lp.rightMargin = dp(4);
+            d.setClickable(true);
+            d.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View x) { pager.goTo(idx, true); }
+            });
             row.addView(d, lp);
         }
+    }
+
+    private View emptyPage(String text) {
+        LinearLayout v = new LinearLayout(this);
+        v.setOrientation(LinearLayout.VERTICAL);
+        v.setGravity(Gravity.CENTER);
+        v.setPadding(dp(20), dp(20), dp(20), dp(20));
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(13f);
+        t.setGravity(Gravity.CENTER);
+        t.setTextColor(Theme.text(p.darkText()));
+        v.addView(t, new LinearLayout.LayoutParams(-1, -2));
+        return v;
     }
 
     private static <T> List<List<T>> chunks(List<T> src, int n) {
@@ -947,12 +1050,22 @@ public class MainActivity extends Activity {
             pinnedAdapters.add((AppAdapter) g.getAdapter());
             pages.add(g);
         }
-        pinnedPager.startPage(p.leftScreen() ? 1 : 0);
+        pinnedPager.setSwipeEnabled(p.swipePages());
+        pinnedPager.setAnimatePages(p.anim());
+        if (p.leftScreen()) pinnedPager.startPage(1);
         pinnedPager.setOnPageChanged(new Pager.OnPageChanged() {
-            @Override public void onPage(int i) { updateDots(pageDots, pinnedPager.pageCount(), i); }
+            @Override public void onPage(int i) { updateDots(pageDots, pinnedPager, pinnedPager.pageCount(), i); }
+        });
+        pinnedPager.setOnEdge(new Pager.OnEdge() {
+            @Override public void onEdge(int dir) {
+                int mode = p.gesture();
+                if (dir < 0 && (mode == 1 || mode == 2)
+                        && drawer.getVisibility() != View.VISIBLE
+                        && diy.getVisibility() != View.VISIBLE) openDrawer(true);
+            }
         });
         pinnedPager.setPages(pages.toArray(new View[0]));
-        updateDots(pageDots, pages.size(), p.leftScreen() ? 1 : 0);
+        updateDots(pageDots, pinnedPager, pages.size(), p.leftScreen() ? 1 : 0);
     }
 
     private void rebuildDrawerPages() {
@@ -960,84 +1073,96 @@ public class MainActivity extends Activity {
         drawerChunks.clear();
         drawerAdapters.clear();
         List<List<Apps.Entry>> cs = chunks(drawerApps, 20);
-        if (cs.isEmpty()) cs.add(new ArrayList<Apps.Entry>());
         List<View> pages = new ArrayList<>();
-        for (List<Apps.Entry> c : cs) {
-            drawerChunks.add(c);
-            GridView g = makeGrid(4, c);
-            drawerAdapters.add((AppAdapter) g.getAdapter());
-            pages.add(g);
+        if (cs.isEmpty()) {
+            pages.add(emptyPage(getString(R.string.drawer_empty)));
+        } else {
+            for (List<Apps.Entry> c : cs) {
+                drawerChunks.add(c);
+                GridView g = makeGrid(4, c);
+                drawerAdapters.add((AppAdapter) g.getAdapter());
+                pages.add(g);
+            }
         }
-        drawerPager.startPage(0);
+        drawerPager.setSwipeEnabled(p.swipePages());
+        drawerPager.setAnimatePages(p.anim());
+        drawerPager.resetTo(0);
         drawerPager.setOnPageChanged(new Pager.OnPageChanged() {
-            @Override public void onPage(int i) { updateDots(drawerDots, drawerPager.pageCount(), i); }
+            @Override public void onPage(int i) { updateDots(drawerDots, drawerPager, drawerPager.pageCount(), i); }
+        });
+        drawerPager.setOnEdge(new Pager.OnEdge() {
+            @Override public void onEdge(int dir) {
+                if (dir > 0 && (p.gesture() == 1 || p.gesture() == 2)) {
+                    horizontalTransition = true;
+                    closeOverlays();
+                }
+            }
         });
         drawerPager.setPages(pages.toArray(new View[0]));
-        updateDots(drawerDots, pages.size(), 0);
+        updateDots(drawerDots, drawerPager, pages.size(), 0);
     }
 
     /** Aurora 自带左屏（仿负一屏）：搜索、日期、快捷应用、系统入口。非系统智慧桌面。 */
+    /** 现代极简左屏：大标题层次、胶囊搜索、圆角图标底、分区细线、横滑 chip。 */
     private View buildLeftScreen() {
         leftCards.clear();
         leftPrimaries.clear();
         leftSubs.clear();
         ScrollView sv = new ScrollView(this);
-        sv.setBackgroundColor(0x22031010);
+        GradientDrawable scrim = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x08031010, 0x33031010});
+        sv.setBackground(scrim);
         LinearLayout v = new LinearLayout(this);
         v.setOrientation(LinearLayout.VERTICAL);
-        v.setPadding(dp(6), dp(10), dp(6), dp(16));
+        v.setPadding(dp(10), dp(6), dp(10), dp(20));
         sv.addView(v, new ScrollView.LayoutParams(-1, -2));
 
-        LinearLayout head = leftCard();
-        TextView title = new TextView(this);
-        title.setText(R.string.left_title);
-        title.setTextSize(15f);
-        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        head.addView(title, new LinearLayout.LayoutParams(-1, -2));
-        leftPrimaries.add(title);
-        TextView sub = new TextView(this);
-        sub.setText(R.string.left_sub);
-        sub.setTextSize(10f);
-        head.addView(sub, new LinearLayout.LayoutParams(-1, -2));
-        leftSubs.add(sub);
+        // 顶部：小标签 + 问候大标题 + 日期细字
+        TextView tag = new TextView(this);
+        tag.setText(R.string.left_tag);
+        tag.setTextSize(9f);
+        tag.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        tag.setLetterSpacing(0.18f);
+        tag.setTextColor(Theme.ACCENTS[p.accent()]);
+        v.addView(tag, new LinearLayout.LayoutParams(-1, -2));
+        TextView greet = new TextView(this);
+        greet.setText(greeting());
+        greet.setTextSize(28f);
+        greet.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        greet.setIncludeFontPadding(false);
+        LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(-1, -2);
+        gl.topMargin = dp(4);
+        v.addView(greet, gl);
+        leftPrimaries.add(greet);
+        TextView dateLine = new TextView(this);
+        dateLine.setText(new SimpleDateFormat("M月d日  EEEE  ·  HH:mm", Locale.CHINA).format(new Date()));
+        dateLine.setTextSize(11f);
+        dateLine.setLetterSpacing(0.04f);
+        LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(-1, -2);
+        dl.topMargin = dp(2);
+        v.addView(dateLine, dl);
+        leftSubs.add(dateLine);
+
+        // 胶囊搜索条
         TextView search = new TextView(this);
         search.setText(R.string.left_search);
         search.setTextSize(12f);
         search.setGravity(Gravity.CENTER_VERTICAL);
-        search.setPadding(dp(12), dp(10), dp(12), dp(10));
-        search.setBackground(Theme.glass(26, 16, Theme.ACCENTS[p.accent()], p.darkText(), dens));
+        search.setPadding(dp(16), dp(11), dp(16), dp(11));
+        search.setBackground(Theme.glass(Math.min(70, p.glass() + 8), 999,
+                Theme.ACCENTS[p.accent()], p.darkText(), dens));
         search.setTextColor(Theme.sub(p.darkText()));
+        search.setClickable(true);
         search.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View x) { openDrawer(); searchBox.requestFocus(); }
+            @Override public void onClick(View x) { openDrawer(); if (searchBox != null) searchBox.requestFocus(); }
         });
         LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, -2);
-        sl.topMargin = dp(10);
-        head.addView(search, sl);
-        v.addView(head, new LinearLayout.LayoutParams(-1, -2));
+        sl.topMargin = dp(16);
+        v.addView(search, sl);
 
-        LinearLayout weather = leftCard();
-        TextView wt = new TextView(this);
-        wt.setText(R.string.left_weather);
-        wt.setTextSize(13f);
-        wt.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        weather.addView(wt, new LinearLayout.LayoutParams(-1, -2));
-        leftPrimaries.add(wt);
-        TextView wd = new TextView(this);
-        wd.setText(new SimpleDateFormat("M月d日  EEEE  HH:mm", Locale.CHINA).format(new Date()));
-        wd.setTextSize(11f);
-        weather.addView(wd, new LinearLayout.LayoutParams(-1, -2));
-        leftSubs.add(wd);
-        LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(-1, -2);
-        wl.topMargin = dp(10);
-        v.addView(weather, wl);
-
+        // 快捷应用
         LinearLayout quick = leftCard();
-        TextView qt = new TextView(this);
-        qt.setText(R.string.left_quick);
-        qt.setTextSize(12f);
-        qt.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        quick.addView(qt, new LinearLayout.LayoutParams(-1, -2));
-        leftPrimaries.add(qt);
+        quick.addView(sectionTitle(getString(R.string.left_quick)), new LinearLayout.LayoutParams(-1, -2));
         List<String> chosen = p.leftApps();
         List<Apps.Entry> qe = new ArrayList<>();
         for (String c : chosen) { Apps.Entry e = Apps.find(apps, c); if (e != null) qe.add(e); }
@@ -1054,8 +1179,15 @@ public class MainActivity extends Activity {
                 item.setGravity(Gravity.CENTER_HORIZONTAL);
                 item.setPadding(dp(2), dp(8), dp(2), dp(4));
                 ImageView ic = new ImageView(this);
-                int s = dp(p.icon() - 12);
+                int s = dp(p.icon() - 10);
                 ic.setLayoutParams(new LinearLayout.LayoutParams(s, s));
+                ic.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                int pad = dp(5);
+                ic.setPadding(pad, pad, pad, pad);
+                GradientDrawable ib = new GradientDrawable();
+                ib.setColor(Theme.withAlpha(Theme.ACCENTS[p.accent()], 34));
+                ib.setCornerRadius(p.corner() * 0.55f * dens);
+                ic.setBackground(ib);
                 Apps.icon(this, e, ic);
                 TextView lb = new TextView(this);
                 lb.setText(e.label);
@@ -1063,43 +1195,103 @@ public class MainActivity extends Activity {
                 lb.setSingleLine(true);
                 lb.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 lb.setGravity(Gravity.CENTER);
-                lb.setTextColor(Theme.text(p.darkText()));
+                lb.setTextColor(Theme.sub(p.darkText()));
+                leftSubs.add(lb);
+                LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(-1, -2);
+                ll.topMargin = dp(5);
                 item.addView(ic);
-                item.addView(lb, new LinearLayout.LayoutParams(-1, -2));
+                item.addView(lb, ll);
+                item.setClickable(true);
                 item.setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View x) { Apps.launch(MainActivity.this, e); }
+                    @Override public void onClick(View x) { Apps.launch(MainActivity.this, e, x); }
                 });
                 r.addView(item, new LinearLayout.LayoutParams(0, -2, 1f));
             }
             quick.addView(r, new LinearLayout.LayoutParams(-1, -2));
         }
-        quick.addView(button(getString(R.string.left_custom), new View.OnClickListener() {
+        quick.addView(chip(getString(R.string.left_custom), new View.OnClickListener() {
             @Override public void onClick(View x) { pickApps(3); }
         }), new LinearLayout.LayoutParams(-1, -2));
         LinearLayout.LayoutParams ql = new LinearLayout.LayoutParams(-1, -2);
-        ql.topMargin = dp(10);
+        ql.topMargin = dp(14);
         v.addView(quick, ql);
 
+        // 系统入口：横滑 chip 行，缩短纵向长度
         LinearLayout sys = leftCard();
-        sys.addView(button(getString(R.string.sys_privacy), new View.OnClickListener() {
+        sys.addView(sectionTitle(getString(R.string.left_system)), new LinearLayout.LayoutParams(-1, -2));
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        hs.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        LinearLayout chips = new LinearLayout(this);
+        chips.setOrientation(LinearLayout.HORIZONTAL);
+        chips.addView(chip(getString(R.string.sys_privacy), new View.OnClickListener() {
             @Override public void onClick(View x) { handlePrivacyGesture(); }
-        }), new LinearLayout.LayoutParams(-1, -2));
-        sys.addView(button(getString(R.string.sys_back_to_system), new View.OnClickListener() {
+        }));
+        chips.addView(chip(getString(R.string.sys_back_to_system), new View.OnClickListener() {
             @Override public void onClick(View x) { SystemLinks.openHomeChooser(MainActivity.this); }
-        }), new LinearLayout.LayoutParams(-1, -2));
-        sys.addView(button(getString(R.string.vivo_desktop_settings), new View.OnClickListener() {
+        }));
+        chips.addView(chip(getString(R.string.vivo_desktop_settings), new View.OnClickListener() {
             @Override public void onClick(View x) { SystemLinks.tryDesktopSettings(MainActivity.this); }
-        }), new LinearLayout.LayoutParams(-1, -2));
+        }));
+        hs.addView(chips, new HorizontalScrollView.LayoutParams(-2, -2));
+        sys.addView(hs, new LinearLayout.LayoutParams(-1, -2));
         TextView lh = new TextView(this);
         lh.setText(R.string.left_hint);
         lh.setTextSize(10f);
-        lh.setPadding(0, dp(8), 0, 0);
-        sys.addView(lh, new LinearLayout.LayoutParams(-1, -2));
+        lh.setLineSpacing(dp(3), 1f);
+        lh.setAlpha(0.78f);
+        LinearLayout.LayoutParams lhp = new LinearLayout.LayoutParams(-1, -2);
+        lhp.topMargin = dp(10);
+        sys.addView(lh, lhp);
         leftSubs.add(lh);
         LinearLayout.LayoutParams yl = new LinearLayout.LayoutParams(-1, -2);
-        yl.topMargin = dp(10);
+        yl.topMargin = dp(14);
         v.addView(sys, yl);
         return sv;
+    }
+
+    private String greeting() {
+        int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
+        return getString(h < 6 ? R.string.greet_night : (h < 12 ? R.string.greet_morning
+                : (h < 18 ? R.string.greet_afternoon : R.string.greet_evening)));
+    }
+
+    private View sectionTitle(String text) {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(11f);
+        t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        t.setLetterSpacing(0.08f);
+        r.addView(t, new LinearLayout.LayoutParams(-2, -2));
+        leftPrimaries.add(t);
+        View line = new View(this);
+        line.setBackgroundColor(Theme.withAlpha(Theme.ACCENTS[p.accent()], 70));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Math.max(1, dp(1)));
+        lp.leftMargin = dp(10);
+        r.addView(line, lp);
+        return r;
+    }
+
+    private TextView chip(String text, View.OnClickListener l) {
+        TextView c = new TextView(this);
+        c.setText(text);
+        c.setTextSize(10f);
+        c.setGravity(Gravity.CENTER);
+        c.setSingleLine(true);
+        c.setPadding(dp(13), dp(8), dp(13), dp(8));
+        c.setBackground(Theme.glass(Math.min(70, p.glass() + 10), 999,
+                Theme.ACCENTS[p.accent()], p.darkText(), dens));
+        c.setTextColor(Theme.text(p.darkText()));
+        c.setClickable(true);
+        c.setOnClickListener(l);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.rightMargin = dp(8);
+        lp.topMargin = dp(9);
+        c.setLayoutParams(lp);
+        return c;
     }
 
     /** vivo 官方前置步骤：不照做的话，按 Home / 划出最近任务会被系统拉回系统桌面。 */
@@ -1115,6 +1307,33 @@ public class MainActivity extends Activity {
                 .setNeutralButton(R.string.sys_set_default, new android.content.DialogInterface.OnClickListener() {
                     @Override public void onClick(android.content.DialogInterface d, int w) {
                         SystemLinks.setAsDefault(MainActivity.this);
+                    }
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    /** 长按空白处：现代桌面该有的快捷菜单，不再是直接跳自定义页。 */
+    private void showHomeMenu() {
+        final String[] items = {
+                getString(R.string.menu_theme),
+                getString(R.string.diy_wallpaper),
+                getString(R.string.vivo_desktop_settings),
+                getString(R.string.sys_back_to_system),
+                getString(R.string.sys_set_default),
+        };
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(R.string.home_menu_title)
+                .setItems(items, new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                        switch (w) {
+                            case 0: openDiy(); break;
+                            case 1: pickWallpaper(); break;
+                            case 2: SystemLinks.tryDesktopSettings(MainActivity.this); break;
+                            case 3: SystemLinks.openHomeChooser(MainActivity.this); break;
+                            case 4: SystemLinks.setAsDefault(MainActivity.this); break;
+                            default: break;
+                        }
                     }
                 })
                 .setNegativeButton(R.string.cancel, null)
@@ -1190,7 +1409,8 @@ public class MainActivity extends Activity {
         if (searchBox != null)
             searchBox.setBackground(Theme.glass(Math.min(60, p.glass() + 10), 12, accent, p.darkText(), dens));
         for (View v : leftCards)
-            v.setBackground(Theme.glass(p.glass(), p.corner(), accent, p.darkText(), dens));
+            v.setBackground(Theme.glass(Math.min(80, p.glass() + 4),
+                    p.corner() + 6, accent, p.darkText(), dens));
     }
 
     private void updateTextColors() {
@@ -1198,8 +1418,15 @@ public class MainActivity extends Activity {
         int sub = Theme.sub(p.darkText());
         for (TextView t : primaryTexts) t.setTextColor(fg);
         for (TextView t : subTexts) t.setTextColor(sub);
-        for (TextView t : leftPrimaries) t.setTextColor(fg);
-        for (TextView t : leftSubs) t.setTextColor(sub);
+        int sh = p.darkText() ? 0x33FFFFFF : 0x66000000;
+        for (TextView t : leftPrimaries) {
+            t.setTextColor(fg);
+            t.setShadowLayer(dp(1.2f), 0, dp(1f), sh);
+        }
+        for (TextView t : leftSubs) {
+            t.setTextColor(sub);
+            t.setShadowLayer(dp(1f), 0, dp(1f), sh);
+        }
         // Dock 条目每次重建，不进长期持有的 subTexts，避免反复开关设置时引用累积
         if (dockRow != null) {
             for (int i = 0; i < dockRow.getChildCount(); i++) {
@@ -1277,39 +1504,89 @@ public class MainActivity extends Activity {
 
     // ---------- 交互 ----------
 
-    private void openDrawer() {
-        closeOverlays();
+    // ---------- 统一动效（GPU 合成层，不触发子 View 重绘） ----------
+
+    private void animateOverlayIn(View v, float fromY, long dur) {
+        if (!p.anim()) { v.setAlpha(1f); v.setTranslationY(0f); v.setScaleX(1f); v.setScaleY(1f); return; }
+        v.animate().cancel();
+        v.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        v.setAlpha(0f);
+        v.setTranslationY(horizontalTransition ? 0f : fromY);
+        v.setTranslationX(horizontalTransition ? dp(64) : 0f);
+        v.setScaleX(0.985f);
+        v.setScaleY(0.985f);
+        v.animate().alpha(1f).translationY(0f).translationX(0f).scaleX(1f).scaleY(1f)
+                .setDuration(dur)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator(1.4f))
+                .withEndAction(new Runnable() {
+                    @Override public void run() { v.setLayerType(View.LAYER_TYPE_NONE, null); }
+                }).start();
+    }
+
+    private void animateOverlayOut(final View v) {
+        if (!p.anim()) { v.setVisibility(View.GONE); return; }
+        v.animate().cancel();
+        v.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        v.animate().alpha(0f).translationY(horizontalTransition ? 0f : dp(26))
+                .translationX(horizontalTransition ? dp(48) : 0f)
+                .scaleX(0.99f).scaleY(0.99f)
+                .setDuration(170)
+                .setInterpolator(new android.view.animation.AccelerateInterpolator(1.2f))
+                .withEndAction(new Runnable() {
+                    @Override public void run() {
+                        v.setVisibility(View.GONE);
+                        v.setAlpha(1f);
+                        v.setTranslationY(0f);
+                        v.setTranslationX(0f);
+                        v.setScaleX(1f);
+                        v.setScaleY(1f);
+                        v.setLayerType(View.LAYER_TYPE_NONE, null);
+                    }
+                }).start();
+    }
+
+    private void animateHomeIn() {
+        if (!p.anim() || homeLayer == null) return;
+        homeLayer.animate().cancel();
+        homeLayer.setAlpha(0.72f);
+        homeLayer.setScaleX(1.02f);
+        homeLayer.setScaleY(1.02f);
+        homeLayer.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(280)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator(1.5f)).start();
+    }
+
+    private void openDrawer() { openDrawer(false); }
+
+    private void openDrawer(boolean horizontal) {
+        horizontalTransition = horizontal;
+        closeOverlays(false);
         // 关键：抽屉与自定义面板是全屏透明层，若不隐藏主屏，时钟/日期/图标/提示文字
         // 会一起透上来造成整屏字叠字。下层只保留壁纸 + 暗化，玻璃卡正好露出壁纸。
         homeLayer.setVisibility(View.GONE);
         drawer.setVisibility(View.VISIBLE);
-        if (p.anim()) {
-            drawer.setAlpha(0f);
-            drawer.setTranslationY(dp(60));
-            drawer.animate().alpha(1f).translationY(0f).setDuration(220).start();
-        }
+        animateOverlayIn(drawer, dp(52), 260);
+        if (drawerPager != null) drawerPager.goTo(0, false);
         filterDrawer();
     }
 
     private void openDiy() {
-        closeOverlays();
+        horizontalTransition = false;
+        closeOverlays(false);
         homeLayer.setVisibility(View.GONE);
         diy.setVisibility(View.VISIBLE);
-        if (p.anim()) {
-            diy.setAlpha(0f);
-            diy.setTranslationY(dp(40));
-            diy.animate().alpha(1f).translationY(0f).setDuration(200).start();
-        }
+        animateOverlayIn(diy, dp(36), 240);
     }
 
-    private void closeOverlays() {
+    private void closeOverlays() { closeOverlays(true); }
+
+    private void closeOverlays(boolean animated) {
         if (drawer != null && drawer.getVisibility() == View.VISIBLE) {
-            drawer.animate().cancel();
-            drawer.setVisibility(View.GONE);
+            if (animated) animateOverlayOut(drawer);
+            else { drawer.animate().cancel(); drawer.setVisibility(View.GONE); }
         }
         if (diy != null && diy.getVisibility() == View.VISIBLE) {
-            diy.animate().cancel();
-            diy.setVisibility(View.GONE);
+            if (animated) animateOverlayOut(diy);
+            else { diy.animate().cancel(); diy.setVisibility(View.GONE); }
         }
         if (homeLayer != null) homeLayer.setVisibility(View.VISIBLE);
         updateDefaultState();
@@ -1324,7 +1601,9 @@ public class MainActivity extends Activity {
                 downY = ry;
                 twoFingerDown = false;
                 twoFingerDone = false;
-                feedDetector = !hitInteractive(root, rx, ry);
+                startInPager = inside(pinnedPager, rx, ry) || inside(drawerPager, rx, ry);
+                startInScroll = hitScrollable(root, rx, ry);
+                feedDetector = !hitInteractive(root, rx, ry) && !startInScroll;
                 break;
             case MotionEvent.ACTION_POINTER_DOWN:
                 if (ev.getPointerCount() >= 2) {
@@ -1345,10 +1624,29 @@ public class MainActivity extends Activity {
             case MotionEvent.ACTION_UP: {
                 if (twoFingerDone) { twoFingerDown = false; return true; }
                 float dx = rx - downX, dy = ry - downY;
-                if (Math.abs(dy) > dp(80) && Math.abs(dy) > Math.abs(dx) * 1.2f) {
-                    if (dy < 0 && drawer.getVisibility() != View.VISIBLE
-                            && diy.getVisibility() != View.VISIBLE) openDrawer();
-                    else if (dy > 0) closeOverlays();
+                boolean overlays = drawer.getVisibility() == View.VISIBLE
+                        || diy.getVisibility() == View.VISIBLE;
+                int mode = p.gesture();
+                boolean horiz = Math.abs(dx) > dp(95) && Math.abs(dx) > Math.abs(dy) * 1.3f;
+                boolean vert = Math.abs(dy) > dp(80) && Math.abs(dy) > Math.abs(dx) * 1.2f;
+
+                // ① 水平：只有起点不在 Pager / ScrollView 内才用于「主屏↔抽屉」切换；
+                //    Pager 内部的水平手势完全交给分页容器，避免互相抢事件。
+                if (horiz && (mode == 1 || mode == 2) && !startInPager && !startInScroll) {
+                    if (dx < 0 && !overlays) openDrawer(true);
+                    else if (dx > 0 && drawer.getVisibility() == View.VISIBLE) {
+                        horizontalTransition = true;
+                        closeOverlays();
+                    }
+                    break;
+                }
+
+                // ② 垂直：必须在非交互空白区起手，且不能落在左屏 / 任何滚动容器内。
+                //    这就是「负一屏上划莫名其妙打开全部应用」的真因：旧版 ACTION_UP
+                //    完全没做起点门控，左屏 ScrollView 里滚动内容也会触发 openDrawer。
+                if (vert && feedDetector && !startInScroll && !isLeftScreenVisible()) {
+                    if ((mode == 0 || mode == 2) && dy < 0 && !overlays) openDrawer(false);
+                    else if (dy > 0 && overlays) closeOverlays();
                 }
                 break;
             }
@@ -1356,6 +1654,31 @@ public class MainActivity extends Activity {
         }
         if (feedDetector) detector.onTouchEvent(ev);
         return super.dispatchTouchEvent(ev);
+    }
+
+    private static boolean inside(View v, float rx, float ry) {
+        if (v == null || v.getVisibility() != View.VISIBLE) return false;
+        Rect r = new Rect();
+        return v.getGlobalVisibleRect(r) && r.contains((int) rx, (int) ry);
+    }
+
+    /** 起点是否落在可滚动容器（左屏 ScrollView、DIY ScrollView）内。 */
+    private static boolean hitScrollable(View v, float rx, float ry) {
+        Rect r = new Rect();
+        if (v.getVisibility() != View.VISIBLE || !v.getGlobalVisibleRect(r)) return false;
+        if (!r.contains((int) rx, (int) ry)) return false;
+        if (v instanceof ScrollView) return true;
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = g.getChildCount() - 1; i >= 0; i--)
+                if (hitScrollable(g.getChildAt(i), rx, ry)) return true;
+        }
+        return false;
+    }
+
+    private boolean isLeftScreenVisible() {
+        return homeLayer != null && homeLayer.getVisibility() == View.VISIBLE
+                && p.leftScreen() && pinnedPager != null && pinnedPager.page() == 0;
     }
 
     private static boolean hitInteractive(View v, float rx, float ry) {
@@ -1374,10 +1697,15 @@ public class MainActivity extends Activity {
         return false;
     }
 
-    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); closeOverlays(); }
+    @Override protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        closeOverlays(false);
+        animateHomeIn();
+    }
 
     @Override public void onBackPressed() {
         if (drawer.getVisibility() == View.VISIBLE || diy.getVisibility() == View.VISIBLE) {
+            horizontalTransition = false;
             closeOverlays();
             return;
         }
@@ -1390,6 +1718,8 @@ public class MainActivity extends Activity {
         updateClock();
         ui.removeCallbacks(tick);
         ui.postDelayed(tick, 1000L);
+        if (everResumed) animateHomeIn();
+        everResumed = true;
     }
 
     @Override protected void onPause() {
