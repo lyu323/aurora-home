@@ -42,4 +42,16 @@
     <string name="wallpaper_ok">壁纸已应用</string>
     <string name="wallpaper_fail">无法读取所选图片，已保留原壁纸</string>
     <string name="default_tip">在系统「默认应用 → 桌面」里选择「极光桌面」</string>
+    <string name="sys_title">系统桌面与扩展</string>
+    <string name="sys_state_default">已设为默认桌面 · 按 Home 会回到极光桌面</string>
+    <string name="sys_state_not_default">尚未设为默认桌面 · 请先点「设为默认桌面」，否则打开应用后会回到系统桌面</string>
+    <string name="sys_set_default">设为默认桌面（一键）</string>
+    <string name="sys_back_to_system">临时切回系统桌面</string>
+    <string name="sys_privacy">尝试打开隐私空间</string>
+    <string name="sys_minus_one">尝试打开负一屏</string>
+    <string name="sys_privacy_settings">系统隐私设置</string>
+    <string name="sys_no_action">本机没有可用的桌面选择器</string>
+    <string name="sys_privacy_hint">隐私空间是系统桌面独占能力，第三方桌面无法直接接入；请点「临时切回系统桌面」后进入</string>
+    <string name="sys_minus_hint">负一屏由系统桌面绑定，第三方桌面无法接入；请点「临时切回系统桌面」后使用</string>
+    <string name="sys_hint">隐私空间、原子隐私系统、负一屏/智能生活属于厂商 Framework 与系统桌面的私有绑定，没有公开接口。这里只提供系统标准入口与临时切换，不伪装实现、不调用隐藏 API。</string>
 </resources>
