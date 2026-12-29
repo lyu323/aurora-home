@@ -58,3 +58,18 @@ jobs:
           gh release upload v1.0.0 out/AuroraHome-v1.0.0.apk out/SHA256SUMS.txt --clobber
           gh release edit v1.0.0 --notes-file RELEASE_NOTES.md
           echo "release assets refreshed"
+      - name: Mirror APK to apk-assets branch (raw 备用直链)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin apk-assets || true
+          git checkout -B apk-assets
+          mkdir -p apk
+          cp out/AuroraHome-v1.0.0.apk apk/
+          cp out/SHA256SUMS.txt apk/SHA256SUMS.txt
+          git add -f apk/
+          git commit -m "ci: publish aurora home v1.0.0 APK" || true
+          git push -f origin apk-assets
