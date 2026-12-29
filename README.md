@@ -11,6 +11,14 @@
 - **主屏 / Dock / 隐藏应用**：勾选自定义，长按图标可固定到主屏、放 Dock、隐藏、应用信息、卸载
 - **应用抽屉**：上滑打开，搜索过滤，图标异步加载 + LruCache 复用
 - **时钟卡**：每秒只更新两个 TextView，背景为静态 GradientDrawable，无逐帧重绘
+- **系统桌面桥接**：一键设为默认桌面（RoleManager）、临时切回系统桌面、隐私空间/负一屏探测入口
+
+## 系统能力边界
+
+vivo / OriginOS 的「隐私空间 / 原子隐私系统」「负一屏 / 智能生活」是系统桌面与厂商
+Framework 的私有绑定，没有公开 Intent 契约，第三方 Launcher 无法接入。本 App 只提供
+标准 RoleManager 请求、HOME 选择器与逐项探测的系统入口；探测不到时明确提示，并可用
+「临时切回系统桌面」进入这些功能。不伪装实现，不调用隐藏 API。
 
 ## 安全边界
 
@@ -24,7 +32,7 @@
 ```bash
 export ANDROID_HOME=/path/to/android-sdk   # 需 platforms/android-* 与 build-tools/*
 bash build.sh
-# -> out/AuroraHome-v1.0.0.apk
+# -> out/AuroraHome-v1.1.0.apk
 ```
 
 CI（`.github/workflows/build.yml`）在 tag `v*` 或手动触发时构建、校验并发布 Release。
