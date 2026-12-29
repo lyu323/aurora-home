@@ -27,7 +27,7 @@ public final class Pager extends HorizontalScrollView {
     private OnEdge edge;
     private boolean snappedByFling;
     private boolean swipeEnabled = true;
-    private boolean animatePages = true;
+    private boolean animatePages = false;
     private boolean snapping;
     private ValueAnimator snap;
     private float edgeDownX;
@@ -48,7 +48,8 @@ public final class Pager extends HorizontalScrollView {
     /** 重建分页时强制回到指定页（忽略当前页码）。 */
     public void resetTo(int i) { startPage = Math.max(0, i); current = -1; }
     public void setSwipeEnabled(boolean v) { swipeEnabled = v; }
-    public void setAnimatePages(boolean v) { animatePages = v; }
+    /** 兼容旧调用；v1.4.0 起切页不再做 alpha/scale 动画，恒为不透明。 */
+    public void setAnimatePages(boolean v) { animatePages = false; }
 
     public int pageCount() {
         if (getChildCount() == 0) return 0;
@@ -113,21 +114,17 @@ public final class Pager extends HorizontalScrollView {
     @Override
     protected void onScrollChanged(int l, int t, int ol, int ot) {
         super.onScrollChanged(l, t, ol, ot);
-        if (!snapping) report((l + pageWidth / 2) / pageWidth);
+        // v1.4.0 关键修复：滚动途中绝不改页状态、绝不改子 View 的 alpha / scale。
+        // 旧版在这里跨过半页阈值就对新页做 0.72→1 的淡入，正好是「每次翻页
+        // 桌面 app 闪一下 / 两页内容叠影」的真因。页码只在吸附完成或 goTo(false) 更新。
     }
 
     private void report(int i) {
         if (i == current) return;
-        int prev = current;
         current = i;
         View v = pageView(i);
-        if (v != null && animatePages && prev >= 0) {
-            v.setAlpha(0.72f);
-            v.setScaleX(0.975f);
-            v.setScaleY(0.975f);
-            v.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(210)
-                    .setInterpolator(new DecelerateInterpolator(1.4f)).start();
-        }
+        // 复位任何历史遗留变换，页面始终保持不透明，避免半透明叠影
+        if (v != null) { v.setAlpha(1f); v.setScaleX(1f); v.setScaleY(1f); }
         if (cb != null) cb.onPage(i);
     }
 
