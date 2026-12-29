@@ -81,15 +81,45 @@ public final class SystemLinks {
 
     /** 厂商私有隐私空间常见 Action 逐个探测，命中即打开；都不存在时返回 false 并明确提示。 */
     public static boolean tryPrivacySpace(Activity a) {
+        // vivo 官方：首次需经「设置 > 隐私 > 原子隐私系统」验证密码启用，
+        // 之后「桌面常驻栏左滑」「桌面双指上滑」等入口才生效。详见 RELEASE_NOTES.md。
         String[] actions = {
                 "vivo.intent.action.PRIVACY_SPACE",
                 "com.vivo.intent.action.PRIVACY_SPACE",
+                "vivo.intent.action.ATOMIC_PRIVACY",
+                "com.vivo.intent.action.ATOMIC_PRIVACY",
+                "com.vivo.settings.action.ATOMIC_PRIVACY",
                 "android.intent.action.SHOW_PRIVACY_SPACE",
                 "android.settings.PRIVACY_SPACE_SETTINGS",
+                "android.settings.ATOMIC_PRIVACY_SETTINGS",
                 "android.settings.PRIVACY_SETTINGS",
         };
         for (String s : actions) if (openAction(a, s)) return true;
         return false;
+    }
+
+    /** vivo 官方前置开关：允许更换桌面 / 关闭「点击主屏键锁定系统桌面」。 */
+    public static boolean tryVivoDesktopSettings(Activity a) {
+        String[] actions = {
+                "vivo.intent.action.CHANGE_LAUNCHER_SETTINGS",
+                "com.vivo.intent.action.CHANGE_LAUNCHER",
+                "vivo.settings.action.ALLOW_CHANGE_LAUNCHER",
+                "android.settings.HOME_SETTINGS",
+                "android.settings.MANAGE_DEFAULT_APPS_SETTINGS",
+        };
+        for (String s : actions) if (openAction(a, s)) return true;
+        return openAction(a, Settings.ACTION_SETTINGS);
+    }
+
+    /** 桌面设置页（负一屏 / 智慧桌面开关所在处）。 */
+    public static boolean tryDesktopSettings(Activity a) {
+        String[] actions = {
+                "vivo.intent.action.DESKTOP_SETTINGS",
+                "com.vivo.intent.action.DESKTOP_SETTINGS",
+                "android.settings.HOME_SETTINGS",
+        };
+        for (String s : actions) if (openAction(a, s)) return true;
+        return openAction(a, Settings.ACTION_SETTINGS);
     }
 
     /** 负一屏 / 智能桌面：厂商私有，优先尝试公开 action，失败则给系统桌面入口。 */
