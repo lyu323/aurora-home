@@ -9,6 +9,9 @@ import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.app.ActivityOptions;
+import android.graphics.Rect;
+import android.view.View;
 import android.util.LruCache;
 import android.widget.ImageView;
 
@@ -31,6 +34,7 @@ public final class Apps {
         public final String label;
         public final String pkg;
         public final String comp;
+        public final long installed;
         private final ResolveInfo ri;
 
         Entry(ResolveInfo ri, PackageManager pm) {
@@ -39,6 +43,9 @@ public final class Apps {
             this.comp = new ComponentName(ri.activityInfo.packageName, ri.activityInfo.name).flattenToString();
             CharSequence l = ri.loadLabel(pm);
             this.label = (l == null || l.length() == 0) ? pkg : l.toString();
+            long t = 0;
+            try { t = pm.getPackageInfo(pkg, 0).firstInstallTime; } catch (Throwable ignored) { }
+            this.installed = t;
         }
     }
 
@@ -96,7 +103,14 @@ public final class Apps {
         return null;
     }
 
-    public static void launch(Context c, Entry e) {
+    public static void launch(Context c, Entry e) { launch(c, e, null); }
+
+    /**
+     * 从图标位置放大展开目标应用窗口：系统内置 ActivityOptions.makeScaleUpAnimation，
+     * 由系统窗口管理器在 GPU 合成层播放，不占本 App 主线程、不卡顿。
+     * 失败时回退普通 startActivity，不影响可用性。
+     */
+    public static void launch(Context c, Entry e, View source) {
         if (e == null) return;
         try {
             ComponentName cn = ComponentName.unflattenFromString(e.comp);
@@ -104,8 +118,23 @@ public final class Apps {
                     .addCategory(Intent.CATEGORY_LAUNCHER)
                     .setComponent(cn)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            if (source != null && c instanceof android.app.Activity) {
+                Rect r = new Rect();
+                source.getGlobalVisibleRect(r);
+                if (r.width() > 0 && r.height() > 0) {
+                    c.startActivity(i, ActivityOptions.makeScaleUpAnimation(
+                            source, r.left, r.top, r.width(), r.height()).toBundle());
+                    return;
+                }
+            }
             c.startActivity(i);
-        } catch (Throwable ignored) { }
+        } catch (Throwable ignored) {
+            try {
+                ComponentName cn = ComponentName.unflattenFromString(e.comp);
+                c.startActivity(new Intent(Intent.ACTION_MAIN).setComponent(cn)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (Throwable ignored2) { }
+        }
     }
 
     public static void info(Context c, Entry e) {
