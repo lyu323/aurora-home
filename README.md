@@ -10,8 +10,11 @@
 - **DIY**：相册选壁纸（持久化 URI 权限）、图标大小、主屏列数 3~6、亮/暗文字、动效开关
 - **主屏 / Dock / 隐藏应用**：勾选自定义，长按图标可固定到主屏、放 Dock、隐藏、应用信息、卸载
 - **多页主屏 / 抽屉**：自带左屏（负一屏）、主屏多页应用、抽屉每页 20 个应用，
-  横向滑动吸附到整页 + 页面指示圆点；纯 framework `Pager`，无 AndroidX
+  ValueAnimator 顺滑吸附到整页 + 可点击的页面指示圆点 + 越界切抽屉；纯 framework `Pager`
 - **应用抽屉**：上滑打开，搜索过滤、回车启动首项，图标异步加载 + LruCache 复用
+- **交互与手势**：上划 / 左右滑 / 两者可选开抽屉方式，左右滑翻页、边界切抽屉、
+  应用缩放展开与返回桌面动效；左屏与设置面板内上划只滚动内容
+- **现代化左屏**：问候大标题、胶囊搜索、圆角图标底、分区细线、横滑 chip
 - **时钟卡**：每秒只更新两个 TextView，背景为静态 GradientDrawable，无逐帧重绘
 - **系统桌面桥接**：一键设为默认桌面（RoleManager）、vivo/iQOO 官方前置修复引导、
   原子隐私系统探测与双指上滑/Dock 左滑手势、临时切回系统桌面、桌面设置直达
@@ -39,7 +42,7 @@ App 内置该官方步骤引导与系统设置直达。
 ```bash
 export ANDROID_HOME=/path/to/android-sdk   # 需 platforms/android-* 与 build-tools/*
 bash build.sh
-# -> out/AuroraHome-v1.2.0.apk
+# -> out/AuroraHome-v1.3.0.apk
 ```
 
 CI（`.github/workflows/build.yml`）在 tag `v*` 或手动触发时构建、校验并发布 Release。
