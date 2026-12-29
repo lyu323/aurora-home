@@ -37,6 +37,15 @@ public final class Apps {
         public final long installed;
         private final ResolveInfo ri;
 
+        /** 桌面文件夹是虚拟条目，不对应任何已安装的 Activity。 */
+        private Entry(String id, String name) {
+            this.ri = null;
+            this.pkg = "";
+            this.comp = "folder:" + id;
+            this.label = name;
+            this.installed = 0;
+        }
+
         Entry(ResolveInfo ri, PackageManager pm) {
             this.ri = ri;
             this.pkg = ri.activityInfo.packageName;
@@ -76,6 +85,7 @@ public final class Apps {
     /** 异步图标：tag 校验防止 GridView 复用时错图；缓存命中直接同步设置。 */
     public static void icon(final Context c, final Entry e, ImageView v) {
         if (e == null) { v.setImageDrawable(null); return; }
+        if (e.ri == null) { v.setImageDrawable(null); return; }
         v.setTag(e.comp);
         Drawable cached = ICONS.get(e.comp);
         if (cached != null) { v.setImageDrawable(cached); return; }
@@ -95,6 +105,16 @@ public final class Apps {
                 } catch (Throwable ignored) { }
             }
         });
+    }
+
+    public static Entry folder(String id, String name) { return new Entry(id, name); }
+
+    public static boolean isFolder(Entry e) {
+        return e != null && e.comp != null && e.comp.startsWith("folder:");
+    }
+
+    public static String folderId(Entry e) {
+        return isFolder(e) ? e.comp.substring("folder:".length()) : null;
     }
 
     public static Entry find(List<Entry> all, String comp) {
