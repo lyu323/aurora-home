@@ -26,6 +26,10 @@ public final class Prefs {
     private static final String K_HIDDEN = "hidden";
     private static final String K_LEFT = "left_screen";
     private static final String K_LEFT_APPS = "left_apps";
+    private static final String K_GESTURE = "gesture";
+    private static final String K_SWIPE_PAGES = "swipe_pages";
+    private static final String K_SORT = "sort";
+    private static final String K_APP_ANIM = "app_anim";
 
     private final SharedPreferences sp;
 
@@ -48,6 +52,12 @@ public final class Prefs {
     public String wall() { return sp.getString(K_WALL, ""); }
     public boolean leftScreen() { return sp.getBoolean(K_LEFT, true); }
     public List<String> leftApps() { return list(sp.getString(K_LEFT_APPS, "")); }
+    /** 0=上划开抽屉 1=左右滑切抽屉 2=两者 */
+    public int gesture() { return clamp(sp.getInt(K_GESTURE, 0), 0, 2); }
+    public boolean swipePages() { return sp.getBoolean(K_SWIPE_PAGES, true); }
+    /** 0=按名称 1=按最近安装 */
+    public int sort() { return clamp(sp.getInt(K_SORT, 0), 0, 1); }
+    public boolean appAnim() { return sp.getBoolean(K_APP_ANIM, true); }
 
     public void theme(int v) { sp.edit().putInt(K_THEME, clamp(v, 0, Theme.GRADIENTS.length - 1)).apply(); }
     public void accent(int v) { sp.edit().putInt(K_ACCENT, clamp(v, 0, Theme.ACCENTS.length - 1)).apply(); }
@@ -62,6 +72,10 @@ public final class Prefs {
     public void wall(String v) { sp.edit().putString(K_WALL, v == null ? "" : v).apply(); }
     public void leftScreen(boolean v) { sp.edit().putBoolean(K_LEFT, v).apply(); }
     public void leftApps(List<String> v) { sp.edit().putString(K_LEFT_APPS, join(v)).apply(); }
+    public void gesture(int v) { sp.edit().putInt(K_GESTURE, clamp(v, 0, 2)).apply(); }
+    public void swipePages(boolean v) { sp.edit().putBoolean(K_SWIPE_PAGES, v).apply(); }
+    public void sort(int v) { sp.edit().putInt(K_SORT, clamp(v, 0, 1)).apply(); }
+    public void appAnim(boolean v) { sp.edit().putBoolean(K_APP_ANIM, v).apply(); }
 
     /** null 表示"从未设置过"，主界面据此自动填入默认常用应用。 */
     private String raw(String k) { return sp.contains(k) ? sp.getString(k, "") : null; }
