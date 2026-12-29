@@ -27,7 +27,7 @@ jobs:
       - name: Verify signature, permissions and payload
         run: |
           set -euo pipefail
-          APK=out/AuroraHome-v1.2.0.apk
+          APK=out/AuroraHome-v1.3.0.apk
           BT="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)"
           "$BT/apksigner" verify --verbose --print-certs "$APK"
           "$BT/aapt2" dump badging "$APK" > badging.txt
@@ -46,17 +46,17 @@ jobs:
         with:
           name: AuroraHome-apk
           path: |
-            out/AuroraHome-v1.2.0.apk
+            out/AuroraHome-v1.3.0.apk
             out/SHA256SUMS.txt
       - name: Publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          gh release view v1.2.0 >/dev/null 2>&1 || \
-            gh release create v1.2.0 --target "$GITHUB_SHA" --title "极光桌面 v1.2.0" --notes-file RELEASE_NOTES.md
-          gh release upload v1.2.0 out/AuroraHome-v1.2.0.apk out/SHA256SUMS.txt --clobber
-          gh release edit v1.2.0 --notes-file RELEASE_NOTES.md
+          gh release view v1.3.0 >/dev/null 2>&1 || \
+            gh release create v1.3.0 --target "$GITHUB_SHA" --title "极光桌面 v1.3.0" --notes-file RELEASE_NOTES.md
+          gh release upload v1.3.0 out/AuroraHome-v1.3.0.apk out/SHA256SUMS.txt --clobber
+          gh release edit v1.3.0 --notes-file RELEASE_NOTES.md
           echo "release assets refreshed"
       - name: Mirror APK to apk-assets branch (raw 备用直链)
         env:
@@ -68,8 +68,8 @@ jobs:
           git fetch origin apk-assets || true
           git checkout -B apk-assets
           mkdir -p apk
-          cp out/AuroraHome-v1.2.0.apk apk/
+          cp out/AuroraHome-v1.3.0.apk apk/
           cp out/SHA256SUMS.txt apk/SHA256SUMS.txt
           git add -f apk/
-          git commit -m "ci: publish aurora home v1.2.0 APK" || true
+          git commit -m "ci: publish aurora home v1.3.0 APK" || true
           git push -f origin apk-assets
