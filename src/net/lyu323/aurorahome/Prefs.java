@@ -30,6 +30,7 @@ public final class Prefs {
     private static final String K_SWIPE_PAGES = "swipe_pages";
     private static final String K_SORT = "sort";
     private static final String K_APP_ANIM = "app_anim";
+    private static final String K_FOLDERS = "folders";
 
     private final SharedPreferences sp;
 
@@ -90,6 +91,79 @@ public final class Prefs {
     public void pinned(List<String> v) { sp.edit().putString(K_PINNED, join(v)).apply(); }
     public void dock(List<String> v) { sp.edit().putString(K_DOCK, join(v)).apply(); }
     public void hidden(List<String> v) { sp.edit().putString(K_HIDDEN, join(v)).apply(); }
+
+    // ---------- 桌面文件夹（虚拟条目，只存本机偏好） ----------
+    // 编码：id~名称~comp1,comp2;id~名称~...   （ComponentName 不含 ~ ; ,）
+
+    /** 返回长度为 3 的数组：{id, 名称, 逗号分隔的成员 comp}。 */
+    public List<String[]> folders() {
+        List<String[]> out = new ArrayList<>();
+        String s = sp.getString(K_FOLDERS, "");
+        if (s == null || s.isEmpty()) return out;
+        for (String rec : s.split(";")) {
+            if (rec.isEmpty()) continue;
+            String[] f = rec.split("~", 3);
+            if (f.length == 3) out.add(f);
+        }
+        return out;
+    }
+
+    public String[] folder(String id) {
+        for (String[] f : folders()) if (f[0].equals(id)) return f;
+        return null;
+    }
+
+    public List<String> folderComps(String id) {
+        List<String> out = new ArrayList<>();
+        String[] f = folder(id);
+        if (f == null || f[2].isEmpty()) return out;
+        for (String c : f[2].split(",")) if (!c.isEmpty()) out.add(c);
+        return out;
+    }
+
+    public void putFolder(String id, String name, List<String> comps) {
+        List<String[]> all = folders();
+        boolean found = false;
+        StringBuilder b = new StringBuilder();
+        StringBuilder csv = new StringBuilder();
+        for (String c : comps) {
+            if (c == null || c.isEmpty()) continue;
+            if (csv.length() > 0) csv.append(',');
+            csv.append(c);
+        }
+        for (String[] f : all) {
+            if (f[0].equals(id)) {
+                found = true;
+                b.append(id).append('~').append(name).append('~').append(csv);
+            } else b.append(f[0]).append('~').append(f[1]).append('~').append(f[2]);
+            b.append(';');
+        }
+        if (!found) b.append(id).append('~').append(name).append('~').append(csv).append(';');
+        sp.edit().putString(K_FOLDERS, b.toString()).apply();
+    }
+
+    public void removeFolder(String id) {
+        List<String[]> all = folders();
+        StringBuilder b = new StringBuilder();
+        for (String[] f : all) {
+            if (f[0].equals(id)) continue;
+            b.append(f[0]).append('~').append(f[1]).append('~').append(f[2]).append(';');
+        }
+        sp.edit().putString(K_FOLDERS, b.toString()).apply();
+        List<String> pin = pinned();
+        pin.remove("folder:" + id);
+        pinned(pin);
+        List<String> dk = dock();
+        dk.remove("folder:" + id);
+        dock(dk);
+    }
+
+    public String newFolderId() {
+        String id;
+        int n = 1;
+        do { id = "f" + (n++); } while (folder(id) != null);
+        return id;
+    }
 
     public void reset() { sp.edit().clear().apply(); }
 
