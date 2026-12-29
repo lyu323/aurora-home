@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">极光桌面</string>
-    <string name="home_hint">上滑打开全部应用 · 长按空白处自定义</string>
     <string name="drawer_title">全部应用</string>
     <string name="search_hint">搜索应用</string>
     <string name="diy_title">桌面自定义</string>
@@ -54,4 +53,19 @@
     <string name="sys_privacy_hint">隐私空间是系统桌面独占能力，第三方桌面无法直接接入；请点「临时切回系统桌面」后进入</string>
     <string name="sys_minus_hint">负一屏由系统桌面绑定，第三方桌面无法接入；请点「临时切回系统桌面」后使用</string>
     <string name="sys_hint">隐私空间、原子隐私系统、负一屏/智能生活属于厂商 Framework 与系统桌面的私有绑定，没有公开接口。这里只提供系统标准入口与临时切换，不伪装实现、不调用隐藏 API。</string>
+    <string name="left_title">极光左屏 · 负一屏</string>
+    <string name="left_sub">Aurora 自带左屏，不是 vivo 系统「智慧桌面」</string>
+    <string name="left_search">🔍 搜索应用 / 打开全部应用</string>
+    <string name="left_weather">今天 · 本地时钟与日期</string>
+    <string name="left_quick">快捷应用</string>
+    <string name="left_custom">自定义左屏快捷应用</string>
+    <string name="left_toggle">启用极光左屏（主屏右滑）</string>
+    <string name="left_hint">系统负一屏 / 智慧桌面由系统桌面独占，第三方桌面无法接入。要用地原生负一屏，请点「临时切回系统桌面」；本页为 Aurora 自带的仿负一屏功能页。</string>
+    <string name="vivo_fix_title">vivo / iQOO 默认桌面修复</string>
+    <string name="vivo_fix_step1">① 允许更换桌面 / 关闭桌面锁</string>
+    <string name="vivo_fix_go">查看官方步骤</string>
+    <string name="vivo_fix_steps">按 vivo 官方步骤操作，否则按 Home 或划出最近任务会被拉回系统桌面：\n\n1. 设置 → 安全与隐私 → 更多安全设置 → 更换系统桌面 → 开启「允许更换桌面」\n2. 同时关闭「点击主屏键锁定系统桌面」\n3. 设置 → 应用与权限 → 权限管理 → 默认应用设置 → 桌面 → 选择「极光桌面」\n4. 按 Home 若弹选择器，选「始终」\n5. 仍失效可重启一次，并确认「桌面锁定」已关闭\n\n官方说明：vivo 智能手机官方网站「如何将第三方桌面App设置为默认桌面」。</string>
+    <string name="vivo_fix_hint">未设为默认桌面时，划出后台应用 / 按 Home 回系统桌面是系统行为，不是本 App 的 bug；照上面两步开启后即可稳定留在极光桌面。</string>
+    <string name="vivo_desktop_settings">系统桌面设置（负一屏开关）</string>
+    <string name="home_hint">上滑打开全部应用 · 左右滑动翻页 · 长按空白处自定义</string>
 </resources>
