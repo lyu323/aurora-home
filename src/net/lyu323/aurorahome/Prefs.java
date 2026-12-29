@@ -24,6 +24,8 @@ public final class Prefs {
     private static final String K_PINNED = "pinned";
     private static final String K_DOCK = "dock";
     private static final String K_HIDDEN = "hidden";
+    private static final String K_LEFT = "left_screen";
+    private static final String K_LEFT_APPS = "left_apps";
 
     private final SharedPreferences sp;
 
@@ -44,6 +46,8 @@ public final class Prefs {
     public boolean darkText() { return sp.getBoolean(K_DARK_TEXT, false); }
     public boolean anim() { return sp.getBoolean(K_ANIM, true); }
     public String wall() { return sp.getString(K_WALL, ""); }
+    public boolean leftScreen() { return sp.getBoolean(K_LEFT, true); }
+    public List<String> leftApps() { return list(sp.getString(K_LEFT_APPS, "")); }
 
     public void theme(int v) { sp.edit().putInt(K_THEME, clamp(v, 0, Theme.GRADIENTS.length - 1)).apply(); }
     public void accent(int v) { sp.edit().putInt(K_ACCENT, clamp(v, 0, Theme.ACCENTS.length - 1)).apply(); }
@@ -56,6 +60,8 @@ public final class Prefs {
     public void darkText(boolean v) { sp.edit().putBoolean(K_DARK_TEXT, v).apply(); }
     public void anim(boolean v) { sp.edit().putBoolean(K_ANIM, v).apply(); }
     public void wall(String v) { sp.edit().putString(K_WALL, v == null ? "" : v).apply(); }
+    public void leftScreen(boolean v) { sp.edit().putBoolean(K_LEFT, v).apply(); }
+    public void leftApps(List<String> v) { sp.edit().putString(K_LEFT_APPS, join(v)).apply(); }
 
     /** null 表示"从未设置过"，主界面据此自动填入默认常用应用。 */
     private String raw(String k) { return sp.contains(k) ? sp.getString(k, "") : null; }
