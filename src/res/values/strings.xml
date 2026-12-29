@@ -31,7 +31,6 @@
     <string name="menu_uninstall">卸载</string>
     <string name="menu_theme">桌面自定义</string>
     <string name="select_apps">勾选应用</string>
-    <string name="ok">确定</string>
     <string name="cancel">取消</string>
     <string name="light">亮色字</string>
     <string name="dark">暗色字</string>
@@ -87,4 +86,20 @@
     <string name="greet_afternoon">下午好</string>
     <string name="greet_evening">晚上好</string>
     <string name="greet_night">夜深了</string>
+    <string name="folder_default">文件夹</string>
+    <string name="folder_create">新建文件夹</string>
+    <string name="folder_dissolve">解散文件夹</string>
+    <string name="folder_add">添加应用</string>
+    <string name="folder_created">文件夹已创建，可在主屏点击打开</string>
+    <string name="batch_title">批量选择应用</string>
+    <string name="batch_next">下一步</string>
+    <string name="batch_action">批量操作</string>
+    <string name="batch_pin">加入主屏</string>
+    <string name="batch_dock">加入 Dock</string>
+    <string name="batch_hide">隐藏应用</string>
+    <string name="batch_folder">新建文件夹</string>
+    <string name="batch_done">已完成</string>
+    <string name="page_prev">已移到上一页</string>
+    <string name="page_next">已移到下一页</string>
+    <string name="ok">确定</string>
 </resources>
