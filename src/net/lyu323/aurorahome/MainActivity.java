@@ -74,7 +74,8 @@ public class MainActivity extends Activity {
     private LinearLayout clockCard;
     private TextView clockText;
     private TextView dateText;
-    private GridView pinnedGrid;
+    private Pager pinnedPager;
+    private LinearLayout pageDots;
     private LinearLayout dockRow;
     private LinearLayout dockCard;
     private TextView hintText;
@@ -82,12 +83,16 @@ public class MainActivity extends Activity {
     private TextView defaultStateText;
 
     private LinearLayout drawer;
-    private GridView drawerGrid;
+    private Pager drawerPager;
+    private LinearLayout drawerDots;
     private EditText searchBox;
     private ScrollView diy;
     private ScrollView diyScroll;
 
     private final List<View> glassCards = new ArrayList<>();
+    private final List<View> leftCards = new ArrayList<>();
+    private final List<TextView> leftPrimaries = new ArrayList<>();
+    private final List<TextView> leftSubs = new ArrayList<>();
     private final List<TextView> primaryTexts = new ArrayList<>();
     private final List<TextView> subTexts = new ArrayList<>();
 
@@ -96,13 +101,18 @@ public class MainActivity extends Activity {
     private List<Apps.Entry> pinnedApps = new ArrayList<>();
     private List<Apps.Entry> dockApps = new ArrayList<>();
     private List<Apps.Entry> drawerApps = new ArrayList<>();
-    private AppAdapter pinnedAdapter;
-    private AppAdapter drawerAdapter;
+    private final List<AppAdapter> pinnedAdapters = new ArrayList<>();
+    private final List<AppAdapter> drawerAdapters = new ArrayList<>();
+    private final List<List<Apps.Entry>> pinnedChunks = new ArrayList<>();
+    private final List<List<Apps.Entry>> drawerChunks = new ArrayList<>();
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private GestureDetector detector;
     private float downX, downY;
     private boolean feedDetector;
+    private float twoFingerStartY;
+    private boolean twoFingerDown;
+    private boolean twoFingerDone;
     private boolean receiverOn = false;
 
     private final Runnable tick = new Runnable() {
@@ -162,8 +172,7 @@ public class MainActivity extends Activity {
         reloadApps();
         applyAll();
         updateClock();
-        if (!SystemLinks.isDefaultHome(this))
-            Toast.makeText(this, R.string.sys_state_not_default, Toast.LENGTH_LONG).show();
+        if (!SystemLinks.isDefaultHome(this)) showVivoFixDialog();
     }
 
     // ---------- UI 构建 ----------
@@ -212,18 +221,13 @@ public class MainActivity extends Activity {
         subTexts.add(dateText);
         v.addView(clockCard, new LinearLayout.LayoutParams(-1, -2));
 
-        pinnedGrid = new GridView(this);
-        pinnedGrid.setNumColumns(p.cols());
-        pinnedGrid.setVerticalSpacing(dp(8));
-        pinnedGrid.setHorizontalSpacing(dp(4));
-        pinnedGrid.setSelector(android.R.color.transparent);
-        pinnedGrid.setClipToPadding(false);
-        pinnedGrid.setPadding(0, dp(14), 0, dp(8));
-        pinnedAdapter = new AppAdapter(new ListSource() {
-            @Override public List<Apps.Entry> get() { return pinnedApps; }
-        });
-        pinnedGrid.setAdapter(pinnedAdapter);
-        v.addView(pinnedGrid, new LinearLayout.LayoutParams(-1, 0, 1f));
+        pinnedPager = new Pager(this);
+        pinnedPager.pageWidth(screenW - dp(28));
+        pinnedPager.startPage(p.leftScreen() ? 1 : 0);
+        v.addView(pinnedPager, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        pageDots = dotsRow();
+        v.addView(pageDots, new LinearLayout.LayoutParams(-1, -2));
 
         hintText = new TextView(this);
         hintText.setText(R.string.home_hint);
@@ -238,6 +242,17 @@ public class MainActivity extends Activity {
         dockRow.setOrientation(LinearLayout.HORIZONTAL);
         dockRow.setGravity(Gravity.CENTER);
         dockCard.addView(dockRow, new LinearLayout.LayoutParams(-1, -2));
+        dockCard.setOnTouchListener(new View.OnTouchListener() {
+            float sx;
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                if (e.getActionMasked() == MotionEvent.ACTION_DOWN) sx = e.getX();
+                else if (e.getActionMasked() == MotionEvent.ACTION_UP && sx - e.getX() > dp(90)) {
+                    handlePrivacyGesture();
+                    return true;
+                }
+                return false;
+            }
+        });
         v.addView(dockCard, new LinearLayout.LayoutParams(-1, -2));
         return v;
     }
@@ -289,17 +304,11 @@ public class MainActivity extends Activity {
         card.addView(searchBox, new LinearLayout.LayoutParams(-1, -2));
         v.addView(card, new LinearLayout.LayoutParams(-1, -2));
 
-        drawerGrid = new GridView(this);
-        drawerGrid.setNumColumns(4);
-        drawerGrid.setVerticalSpacing(dp(10));
-        drawerGrid.setHorizontalSpacing(dp(4));
-        drawerGrid.setSelector(android.R.color.transparent);
-        drawerGrid.setPadding(0, dp(12), 0, dp(10));
-        drawerAdapter = new AppAdapter(new ListSource() {
-            @Override public List<Apps.Entry> get() { return drawerApps; }
-        });
-        drawerGrid.setAdapter(drawerAdapter);
-        v.addView(drawerGrid, new LinearLayout.LayoutParams(-1, 0, 1f));
+        drawerPager = new Pager(this);
+        drawerPager.pageWidth(screenW - dp(28));
+        v.addView(drawerPager, new LinearLayout.LayoutParams(-1, 0, 1f));
+        drawerDots = dotsRow();
+        v.addView(drawerDots, new LinearLayout.LayoutParams(-1, -2));
         return v;
     }
 
@@ -397,7 +406,7 @@ public class MainActivity extends Activity {
         for (int n = 3; n <= 6; n++) {
             final int cols = n;
             TextView b = button(n + " 列", new View.OnClickListener() {
-                @Override public void onClick(View x) { p.cols(cols); pinnedGrid.setNumColumns(cols); refreshApps(); }
+                @Override public void onClick(View x) { p.cols(cols); refreshApps(); }
             });
             row.addView(b, new LinearLayout.LayoutParams(0, -2, 1f));
         }
@@ -433,6 +442,39 @@ public class MainActivity extends Activity {
         c5.addView(button(getString(R.string.diy_reset), new View.OnClickListener() {
             @Override public void onClick(View x) { p.reset(); applyAll(); }
         }), new LinearLayout.LayoutParams(-1, -2));
+        // vivo / iQOO 专属：官方要求先开「允许更换桌面」并关「点击主屏键锁定系统桌面」
+        LinearLayout cf = card(v, getString(R.string.vivo_fix_title));
+        cf.addView(button(getString(R.string.vivo_fix_step1), new View.OnClickListener() {
+            @Override public void onClick(View x) { SystemLinks.tryVivoDesktopSettings(MainActivity.this); }
+        }), new LinearLayout.LayoutParams(-1, -2));
+        cf.addView(button(getString(R.string.vivo_fix_go), new View.OnClickListener() {
+            @Override public void onClick(View x) { showVivoFixDialog(); }
+        }), new LinearLayout.LayoutParams(-1, -2));
+        TextView fh = new TextView(this);
+        fh.setText(R.string.vivo_fix_hint);
+        fh.setTextSize(10f);
+        cf.addView(fh, new LinearLayout.LayoutParams(-1, -2));
+        subTexts.add(fh);
+
+        // 左屏 / 负一屏
+        LinearLayout cl = card(v, getString(R.string.left_title));
+        addToggle(cl, getString(R.string.left_toggle), new ToggleTarget() {
+            @Override public boolean value() { return p.leftScreen(); }
+            @Override public void set(boolean v) { p.leftScreen(v); }
+            @Override public void changed() { rebuildPinnedPages(); }
+        }, getString(R.string.on), getString(R.string.off));
+        cl.addView(button(getString(R.string.left_custom), new View.OnClickListener() {
+            @Override public void onClick(View x) { pickApps(3); }
+        }), new LinearLayout.LayoutParams(-1, -2));
+        cl.addView(button(getString(R.string.vivo_desktop_settings), new View.OnClickListener() {
+            @Override public void onClick(View x) { SystemLinks.tryDesktopSettings(MainActivity.this); }
+        }), new LinearLayout.LayoutParams(-1, -2));
+        TextView lh2 = new TextView(this);
+        lh2.setText(R.string.left_hint);
+        lh2.setTextSize(10f);
+        cl.addView(lh2, new LinearLayout.LayoutParams(-1, -2));
+        subTexts.add(lh2);
+
         // 系统桌面独占能力：隐私空间 / 负一屏无法由第三方桌面实现，给可真正执行的入口
         LinearLayout c6 = card(v, getString(R.string.sys_title));
         defaultStateText = new TextView(this);
@@ -723,8 +765,8 @@ public class MainActivity extends Activity {
         }
         pinnedApps = resolve(p.pinned());
         dockApps = resolve(p.dock());
-        if (pinnedAdapter != null) pinnedAdapter.notifyDataSetChanged();
         rebuildDock();
+        rebuildPinnedPages();
         filterDrawer();
     }
 
@@ -744,7 +786,7 @@ public class MainActivity extends Activity {
             if (q.isEmpty() || e.label.toLowerCase(Locale.ROOT).contains(q)
                     || e.pkg.toLowerCase(Locale.ROOT).contains(q)) drawerApps.add(e);
         }
-        if (drawerAdapter != null) drawerAdapter.notifyDataSetChanged();
+        rebuildDrawerPages();
         if (drawerTitle != null)
             drawerTitle.setText(getString(R.string.drawer_title) + " · " + drawerApps.size());
     }
@@ -831,10 +873,265 @@ public class MainActivity extends Activity {
         m.show();
     }
 
-    /** 0=主屏 1=Dock 2=隐藏应用 */
+    // ---------- 分页 / 左屏 / 系统修复 ----------
+
+    /** 左屏卡：单独登记，重建时清空，避免滑杆反复刷新导致引用无限累积。 */
+    private LinearLayout leftCard() {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(dp(12), dp(10), dp(12), dp(10));
+        leftCards.add(c);
+        return c;
+    }
+
+    private LinearLayout dotsRow() {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER);
+        r.setPadding(0, dp(4), 0, dp(4));
+        return r;
+    }
+
+    private void updateDots(LinearLayout row, int count, int current) {
+        if (row == null) return;
+        row.removeAllViews();
+        int accent = Theme.ACCENTS[p.accent()];
+        for (int i = 0; i < count; i++) {
+            View d = new View(this);
+            GradientDrawable g = new GradientDrawable();
+            g.setShape(GradientDrawable.OVAL);
+            boolean on = i == current;
+            g.setColor(on ? accent : Theme.withAlpha(accent, 90));
+            d.setBackground(g);
+            int s = on ? dp(7) : dp(5);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(s, s);
+            lp.leftMargin = dp(4);
+            lp.rightMargin = dp(4);
+            row.addView(d, lp);
+        }
+    }
+
+    private static <T> List<List<T>> chunks(List<T> src, int n) {
+        List<List<T>> out = new ArrayList<>();
+        for (int i = 0; i < src.size(); i += n)
+            out.add(new ArrayList<T>(src.subList(i, Math.min(src.size(), i + n))));
+        return out;
+    }
+
+    private GridView makeGrid(int cols, final List<Apps.Entry> data) {
+        GridView g = new GridView(this);
+        g.setNumColumns(cols);
+        g.setVerticalSpacing(dp(8));
+        g.setHorizontalSpacing(dp(4));
+        g.setSelector(android.R.color.transparent);
+        g.setClipToPadding(false);
+        g.setPadding(0, dp(12), 0, dp(6));
+        g.setAdapter(new AppAdapter(new ListSource() {
+            @Override public List<Apps.Entry> get() { return data; }
+        }));
+        return g;
+    }
+
+    private void rebuildPinnedPages() {
+        if (pinnedPager == null) return;
+        pinnedChunks.clear();
+        pinnedAdapters.clear();
+        int per = Math.max(1, p.cols() * 4);
+        List<View> pages = new ArrayList<>();
+        if (p.leftScreen()) pages.add(buildLeftScreen());
+        List<List<Apps.Entry>> cs = chunks(pinnedApps, per);
+        if (cs.isEmpty()) cs.add(new ArrayList<Apps.Entry>());
+        for (List<Apps.Entry> c : cs) {
+            pinnedChunks.add(c);
+            GridView g = makeGrid(p.cols(), c);
+            pinnedAdapters.add((AppAdapter) g.getAdapter());
+            pages.add(g);
+        }
+        pinnedPager.startPage(p.leftScreen() ? 1 : 0);
+        pinnedPager.setOnPageChanged(new Pager.OnPageChanged() {
+            @Override public void onPage(int i) { updateDots(pageDots, pinnedPager.pageCount(), i); }
+        });
+        pinnedPager.setPages(pages.toArray(new View[0]));
+        updateDots(pageDots, pages.size(), p.leftScreen() ? 1 : 0);
+    }
+
+    private void rebuildDrawerPages() {
+        if (drawerPager == null) return;
+        drawerChunks.clear();
+        drawerAdapters.clear();
+        List<List<Apps.Entry>> cs = chunks(drawerApps, 20);
+        if (cs.isEmpty()) cs.add(new ArrayList<Apps.Entry>());
+        List<View> pages = new ArrayList<>();
+        for (List<Apps.Entry> c : cs) {
+            drawerChunks.add(c);
+            GridView g = makeGrid(4, c);
+            drawerAdapters.add((AppAdapter) g.getAdapter());
+            pages.add(g);
+        }
+        drawerPager.startPage(0);
+        drawerPager.setOnPageChanged(new Pager.OnPageChanged() {
+            @Override public void onPage(int i) { updateDots(drawerDots, drawerPager.pageCount(), i); }
+        });
+        drawerPager.setPages(pages.toArray(new View[0]));
+        updateDots(drawerDots, pages.size(), 0);
+    }
+
+    /** Aurora 自带左屏（仿负一屏）：搜索、日期、快捷应用、系统入口。非系统智慧桌面。 */
+    private View buildLeftScreen() {
+        leftCards.clear();
+        leftPrimaries.clear();
+        leftSubs.clear();
+        ScrollView sv = new ScrollView(this);
+        sv.setBackgroundColor(0x22031010);
+        LinearLayout v = new LinearLayout(this);
+        v.setOrientation(LinearLayout.VERTICAL);
+        v.setPadding(dp(6), dp(10), dp(6), dp(16));
+        sv.addView(v, new ScrollView.LayoutParams(-1, -2));
+
+        LinearLayout head = leftCard();
+        TextView title = new TextView(this);
+        title.setText(R.string.left_title);
+        title.setTextSize(15f);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        head.addView(title, new LinearLayout.LayoutParams(-1, -2));
+        leftPrimaries.add(title);
+        TextView sub = new TextView(this);
+        sub.setText(R.string.left_sub);
+        sub.setTextSize(10f);
+        head.addView(sub, new LinearLayout.LayoutParams(-1, -2));
+        leftSubs.add(sub);
+        TextView search = new TextView(this);
+        search.setText(R.string.left_search);
+        search.setTextSize(12f);
+        search.setGravity(Gravity.CENTER_VERTICAL);
+        search.setPadding(dp(12), dp(10), dp(12), dp(10));
+        search.setBackground(Theme.glass(26, 16, Theme.ACCENTS[p.accent()], p.darkText(), dens));
+        search.setTextColor(Theme.sub(p.darkText()));
+        search.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View x) { openDrawer(); searchBox.requestFocus(); }
+        });
+        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, -2);
+        sl.topMargin = dp(10);
+        head.addView(search, sl);
+        v.addView(head, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout weather = leftCard();
+        TextView wt = new TextView(this);
+        wt.setText(R.string.left_weather);
+        wt.setTextSize(13f);
+        wt.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        weather.addView(wt, new LinearLayout.LayoutParams(-1, -2));
+        leftPrimaries.add(wt);
+        TextView wd = new TextView(this);
+        wd.setText(new SimpleDateFormat("M月d日  EEEE  HH:mm", Locale.CHINA).format(new Date()));
+        wd.setTextSize(11f);
+        weather.addView(wd, new LinearLayout.LayoutParams(-1, -2));
+        leftSubs.add(wd);
+        LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(-1, -2);
+        wl.topMargin = dp(10);
+        v.addView(weather, wl);
+
+        LinearLayout quick = leftCard();
+        TextView qt = new TextView(this);
+        qt.setText(R.string.left_quick);
+        qt.setTextSize(12f);
+        qt.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        quick.addView(qt, new LinearLayout.LayoutParams(-1, -2));
+        leftPrimaries.add(qt);
+        List<String> chosen = p.leftApps();
+        List<Apps.Entry> qe = new ArrayList<>();
+        for (String c : chosen) { Apps.Entry e = Apps.find(apps, c); if (e != null) qe.add(e); }
+        if (qe.isEmpty()) qe.addAll(visibleApps.subList(0, Math.min(10, visibleApps.size())));
+        while (qe.size() > 10) qe.remove(qe.size() - 1);
+        List<List<Apps.Entry>> rows = chunks(qe, 5);
+        if (rows.isEmpty()) rows.add(new ArrayList<Apps.Entry>());
+        for (List<Apps.Entry> row : rows) {
+            LinearLayout r = new LinearLayout(this);
+            r.setOrientation(LinearLayout.HORIZONTAL);
+            for (final Apps.Entry e : row) {
+                LinearLayout item = new LinearLayout(this);
+                item.setOrientation(LinearLayout.VERTICAL);
+                item.setGravity(Gravity.CENTER_HORIZONTAL);
+                item.setPadding(dp(2), dp(8), dp(2), dp(4));
+                ImageView ic = new ImageView(this);
+                int s = dp(p.icon() - 12);
+                ic.setLayoutParams(new LinearLayout.LayoutParams(s, s));
+                Apps.icon(this, e, ic);
+                TextView lb = new TextView(this);
+                lb.setText(e.label);
+                lb.setTextSize(9f);
+                lb.setSingleLine(true);
+                lb.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                lb.setGravity(Gravity.CENTER);
+                lb.setTextColor(Theme.text(p.darkText()));
+                item.addView(ic);
+                item.addView(lb, new LinearLayout.LayoutParams(-1, -2));
+                item.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View x) { Apps.launch(MainActivity.this, e); }
+                });
+                r.addView(item, new LinearLayout.LayoutParams(0, -2, 1f));
+            }
+            quick.addView(r, new LinearLayout.LayoutParams(-1, -2));
+        }
+        quick.addView(button(getString(R.string.left_custom), new View.OnClickListener() {
+            @Override public void onClick(View x) { pickApps(3); }
+        }), new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams ql = new LinearLayout.LayoutParams(-1, -2);
+        ql.topMargin = dp(10);
+        v.addView(quick, ql);
+
+        LinearLayout sys = leftCard();
+        sys.addView(button(getString(R.string.sys_privacy), new View.OnClickListener() {
+            @Override public void onClick(View x) { handlePrivacyGesture(); }
+        }), new LinearLayout.LayoutParams(-1, -2));
+        sys.addView(button(getString(R.string.sys_back_to_system), new View.OnClickListener() {
+            @Override public void onClick(View x) { SystemLinks.openHomeChooser(MainActivity.this); }
+        }), new LinearLayout.LayoutParams(-1, -2));
+        sys.addView(button(getString(R.string.vivo_desktop_settings), new View.OnClickListener() {
+            @Override public void onClick(View x) { SystemLinks.tryDesktopSettings(MainActivity.this); }
+        }), new LinearLayout.LayoutParams(-1, -2));
+        TextView lh = new TextView(this);
+        lh.setText(R.string.left_hint);
+        lh.setTextSize(10f);
+        lh.setPadding(0, dp(8), 0, 0);
+        sys.addView(lh, new LinearLayout.LayoutParams(-1, -2));
+        leftSubs.add(lh);
+        LinearLayout.LayoutParams yl = new LinearLayout.LayoutParams(-1, -2);
+        yl.topMargin = dp(10);
+        v.addView(sys, yl);
+        return sv;
+    }
+
+    /** vivo 官方前置步骤：不照做的话，按 Home / 划出最近任务会被系统拉回系统桌面。 */
+    private void showVivoFixDialog() {
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(R.string.vivo_fix_title)
+                .setMessage(R.string.vivo_fix_steps)
+                .setPositiveButton(R.string.vivo_fix_go, new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                        SystemLinks.tryVivoDesktopSettings(MainActivity.this);
+                    }
+                })
+                .setNeutralButton(R.string.sys_set_default, new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                        SystemLinks.setAsDefault(MainActivity.this);
+                    }
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    /** 原子隐私系统入口：探测失败时给官方手势/路径提示，不伪装实现。 */
+    private void handlePrivacyGesture() {
+        if (!SystemLinks.tryPrivacySpace(this))
+            Toast.makeText(this, R.string.sys_privacy_hint, Toast.LENGTH_LONG).show();
+    }
+
+    /** 0=主屏 1=Dock 2=隐藏应用 3=左屏快捷 */
     private void pickApps(final int kind) {
         final List<Apps.Entry> all = new ArrayList<>(apps);
-        final List<String> cur = kind == 0 ? p.pinned() : (kind == 1 ? p.dock() : p.hidden());
+        final List<String> cur = kind == 0 ? p.pinned()
+                : (kind == 1 ? p.dock() : (kind == 2 ? p.hidden() : p.leftApps()));
         CharSequence[] names = new CharSequence[all.size()];
         boolean[] checked = new boolean[all.size()];
         for (int i = 0; i < all.size(); i++) {
@@ -853,9 +1150,11 @@ public class MainActivity extends Activity {
                         List<String> out = new ArrayList<>();
                         for (int i = 0; i < all.size(); i++) if (checked[i]) out.add(all.get(i).comp);
                         if (kind == 1) while (out.size() > 5) out.remove(out.size() - 1);
+                        if (kind == 3) while (out.size() > 10) out.remove(out.size() - 1);
                         if (kind == 0) p.pinned(out);
                         else if (kind == 1) p.dock(out);
-                        else p.hidden(out);
+                        else if (kind == 2) p.hidden(out);
+                        else p.leftApps(out);
                         refreshApps();
                     }
                 })
@@ -876,7 +1175,6 @@ public class MainActivity extends Activity {
         applyDimBlur();
         updateGlass();
         updateTextColors();
-        pinnedGrid.setNumColumns(p.cols());
         refreshApps();
         updateDefaultState();
     }
@@ -891,6 +1189,8 @@ public class MainActivity extends Activity {
         }
         if (searchBox != null)
             searchBox.setBackground(Theme.glass(Math.min(60, p.glass() + 10), 12, accent, p.darkText(), dens));
+        for (View v : leftCards)
+            v.setBackground(Theme.glass(p.glass(), p.corner(), accent, p.darkText(), dens));
     }
 
     private void updateTextColors() {
@@ -898,6 +1198,8 @@ public class MainActivity extends Activity {
         int sub = Theme.sub(p.darkText());
         for (TextView t : primaryTexts) t.setTextColor(fg);
         for (TextView t : subTexts) t.setTextColor(sub);
+        for (TextView t : leftPrimaries) t.setTextColor(fg);
+        for (TextView t : leftSubs) t.setTextColor(sub);
         // Dock 条目每次重建，不进长期持有的 subTexts，避免反复开关设置时引用累积
         if (dockRow != null) {
             for (int i = 0; i < dockRow.getChildCount(); i++) {
@@ -1020,9 +1322,28 @@ public class MainActivity extends Activity {
             case MotionEvent.ACTION_DOWN:
                 downX = rx;
                 downY = ry;
+                twoFingerDown = false;
+                twoFingerDone = false;
                 feedDetector = !hitInteractive(root, rx, ry);
                 break;
+            case MotionEvent.ACTION_POINTER_DOWN:
+                if (ev.getPointerCount() >= 2) {
+                    twoFingerStartY = ev.getY(0);
+                    twoFingerDown = true;
+                }
+                break;
+            case MotionEvent.ACTION_MOVE:
+                // vivo 官方「桌面双指上滑」唤起原子隐私系统；消费掉双指序列避免分页乱滑
+                if (twoFingerDown && ev.getPointerCount() >= 2) {
+                    if (!twoFingerDone && twoFingerStartY - ev.getY(0) > dp(100)) {
+                        twoFingerDone = true;
+                        handlePrivacyGesture();
+                    }
+                    return true;
+                }
+                break;
             case MotionEvent.ACTION_UP: {
+                if (twoFingerDone) { twoFingerDown = false; return true; }
                 float dx = rx - downX, dy = ry - downY;
                 if (Math.abs(dy) > dp(80) && Math.abs(dy) > Math.abs(dx) * 1.2f) {
                     if (dy < 0 && drawer.getVisibility() != View.VISIBLE
@@ -1041,9 +1362,10 @@ public class MainActivity extends Activity {
         Rect r = new Rect();
         if (v.getVisibility() != View.VISIBLE || !v.getGlobalVisibleRect(r)) return false;
         if (!r.contains((int) rx, (int) ry)) return false;
+        // 不把 AbsListView / HorizontalScrollView 整体判为交互区：
+        // 否则主屏图标网格与分页容器会吞掉长按，导致「长按空白处自定义」失效。
         if (v.isClickable() || v.isLongClickable() || v instanceof EditText
-                || v instanceof SeekBar || v instanceof Switch || v instanceof AbsListView
-                || v instanceof HorizontalScrollView || v instanceof ScrollView) return true;
+                || v instanceof SeekBar || v instanceof Switch || v instanceof ScrollView) return true;
         if (v instanceof ViewGroup) {
             ViewGroup g = (ViewGroup) v;
             for (int i = g.getChildCount() - 1; i >= 0; i--)
