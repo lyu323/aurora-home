@@ -68,4 +68,23 @@
     <string name="vivo_fix_hint">未设为默认桌面时，划出后台应用 / 按 Home 回系统桌面是系统行为，不是本 App 的 bug；照上面两步开启后即可稳定留在极光桌面。</string>
     <string name="vivo_desktop_settings">系统桌面设置（负一屏开关）</string>
     <string name="home_hint">上滑打开全部应用 · 左右滑动翻页 · 长按空白处自定义</string>
+    <string name="gesture_title">交互与手势</string>
+    <string name="gesture_drawer">打开全部应用的方式</string>
+    <string name="gesture_up">上划</string>
+    <string name="gesture_lr">左右滑</string>
+    <string name="gesture_both">两者</string>
+    <string name="gesture_pages">左右滑动翻页 / 边界切抽屉</string>
+    <string name="gesture_app_anim">应用打开与返回动效</string>
+    <string name="gesture_hint">左屏（负一屏）与设置面板内的上划只滚动内容，不会再误开全部应用。选「左右滑」后，主屏末页继续左滑进抽屉，抽屉首页右滑回主屏；选「两者」可同时用上划。页面指示圆点可直接点击切页。</string>
+    <string name="sort_title">抽屉排序</string>
+    <string name="sort_name">按名称</string>
+    <string name="sort_recent">最近安装</string>
+    <string name="drawer_empty">没有匹配的应用</string>
+    <string name="home_menu_title">桌面</string>
+    <string name="left_tag">AURORA · 左屏</string>
+    <string name="left_system">系统入口</string>
+    <string name="greet_morning">早上好</string>
+    <string name="greet_afternoon">下午好</string>
+    <string name="greet_evening">晚上好</string>
+    <string name="greet_night">夜深了</string>
 </resources>
