@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">极光桌面</string>
+    <string name="home_hint">上滑打开全部应用 · 长按空白处自定义</string>
+    <string name="drawer_title">全部应用</string>
+    <string name="search_hint">搜索应用</string>
+    <string name="diy_title">桌面自定义</string>
+    <string name="diy_theme">渐变主题</string>
+    <string name="diy_accent">强调色</string>
+    <string name="diy_wallpaper">选择壁纸（相册）</string>
+    <string name="diy_wallpaper_clear">恢复渐变壁纸</string>
+    <string name="diy_glass">玻璃透明度</string>
+    <string name="diy_corner">卡片圆角</string>
+    <string name="diy_icon">图标大小</string>
+    <string name="diy_dim">暗化遮罩</string>
+    <string name="diy_blur">壁纸模糊</string>
+    <string name="diy_cols">主屏列数</string>
+    <string name="diy_text">文字颜色</string>
+    <string name="diy_anim">界面动效</string>
+    <string name="diy_pinned">自定义主屏应用</string>
+    <string name="diy_dock">自定义 Dock 应用</string>
+    <string name="diy_hidden">隐藏应用</string>
+    <string name="diy_default">设为默认桌面</string>
+    <string name="diy_reset">恢复默认设置</string>
+    <string name="diy_about">纯 Java · 零联网 · 无后台服务 · 无恶意代码\n所有 DIY 偏好仅保存在本机 SharedPreferences</string>
+    <string name="menu_open">打开</string>
+    <string name="menu_pin">固定到主屏</string>
+    <string name="menu_unpin">从主屏移除</string>
+    <string name="menu_dock">放到 Dock</string>
+    <string name="menu_hide">隐藏应用</string>
+    <string name="menu_info">应用信息</string>
+    <string name="menu_uninstall">卸载</string>
+    <string name="menu_theme">桌面自定义</string>
+    <string name="select_apps">勾选应用</string>
+    <string name="ok">确定</string>
+    <string name="cancel">取消</string>
+    <string name="light">亮色字</string>
+    <string name="dark">暗色字</string>
+    <string name="on">开</string>
+    <string name="off">关</string>
+    <string name="no_apps">没有匹配的应用</string>
+    <string name="wallpaper_ok">壁纸已应用</string>
+    <string name="wallpaper_fail">无法读取所选图片，已保留原壁纸</string>
+    <string name="default_tip">在系统「默认应用 → 桌面」里选择「极光桌面」</string>
+</resources>
