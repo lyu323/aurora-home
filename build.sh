@@ -13,7 +13,9 @@ BT="${BT%/}"
 test -f "$AJ" || { echo "缺少 Android platform"; exit 1; }
 test -x "$BT/aapt2" || { echo "缺少 build-tools"; exit 1; }
 API="$(basename "$(dirname "$AJ")" | sed 's/android-//')"
-echo "[INFO] platform=$API build-tools=$(basename "$BT")"
+echo "[INFO] platform=$API build-tools=$(basename "$BT") targetSdk=35"
+# targetSdk 固定 35（正式 Android 15）：GitHub runner 的最高 platform 可能是预览版，
+# 直接用会让 aapt2 写入 38.0-beta1 这类非正式版本号，影响安装兼容性。
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 OUT="$ROOT/out"
@@ -28,7 +30,7 @@ cd "$OUT"
     -I "$AJ" \
     --manifest "$SRC/AndroidManifest.xml" \
     --java gen \
-    --min-sdk-version 28 --target-sdk-version "$API" \
+    --min-sdk-version 28 --target-sdk-version 35 \
     --auto-add-overlay -R compiled/res.zip
 
 find "$SRC" -name '*.java' > sources.txt
