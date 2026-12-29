@@ -1,0 +1,4 @@
+out/
+signing/desktop.jks
+*.apk
+*.idsig
