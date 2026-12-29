@@ -78,6 +78,8 @@ public class MainActivity extends Activity {
     private LinearLayout dockRow;
     private LinearLayout dockCard;
     private TextView hintText;
+    private TextView drawerTitle;
+    private TextView defaultStateText;
 
     private LinearLayout drawer;
     private GridView drawerGrid;
@@ -160,6 +162,8 @@ public class MainActivity extends Activity {
         reloadApps();
         applyAll();
         updateClock();
+        if (!SystemLinks.isDefaultHome(this))
+            Toast.makeText(this, R.string.sys_state_not_default, Toast.LENGTH_LONG).show();
     }
 
     // ---------- UI 构建 ----------
@@ -242,7 +246,7 @@ public class MainActivity extends Activity {
         LinearLayout v = new LinearLayout(this);
         v.setOrientation(LinearLayout.VERTICAL);
         v.setPadding(dp(14), statusBar() + dp(10), dp(14), dp(12));
-        v.setBackgroundColor(0x00000000);
+        v.setBackgroundColor(0x26031010);
 
         LinearLayout card = glassCard();
         card.setPadding(dp(12), dp(10), dp(12), dp(10));
@@ -253,6 +257,7 @@ public class MainActivity extends Activity {
         title.setText(R.string.drawer_title);
         title.setTextSize(15f);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        drawerTitle = title;
         bar.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
         primaryTexts.add(title);
         bar.addView(button(getString(R.string.menu_theme), new View.OnClickListener() {
@@ -275,6 +280,12 @@ public class MainActivity extends Activity {
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) { filterDrawer(); }
             @Override public void afterTextChanged(Editable s) { }
         });
+        searchBox.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override public boolean onEditorAction(TextView v, int actionId, android.view.KeyEvent ev) {
+                if (!drawerApps.isEmpty()) Apps.launch(MainActivity.this, drawerApps.get(0));
+                return true;
+            }
+        });
         card.addView(searchBox, new LinearLayout.LayoutParams(-1, -2));
         v.addView(card, new LinearLayout.LayoutParams(-1, -2));
 
@@ -294,6 +305,7 @@ public class MainActivity extends Activity {
 
     private ScrollView buildDiy() {
         diyScroll = new ScrollView(this);
+        diyScroll.setBackgroundColor(0x33031010);
         LinearLayout v = new LinearLayout(this);
         v.setOrientation(LinearLayout.VERTICAL);
         v.setPadding(dp(14), statusBar() + dp(10), dp(14), dp(24));
@@ -414,19 +426,56 @@ public class MainActivity extends Activity {
         }), new LinearLayout.LayoutParams(-1, -2));
         c5.addView(button(getString(R.string.diy_default), new View.OnClickListener() {
             @Override public void onClick(View x) {
-                try {
-                    startActivity(new Intent(android.provider.Settings.ACTION_HOME_SETTINGS));
+                if (!SystemLinks.setAsDefault(MainActivity.this))
                     Toast.makeText(MainActivity.this, R.string.default_tip, Toast.LENGTH_LONG).show();
-                } catch (Throwable t) {
-                    try {
-                        startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS));
-                    } catch (Throwable ignored) { }
-                }
             }
         }), new LinearLayout.LayoutParams(-1, -2));
         c5.addView(button(getString(R.string.diy_reset), new View.OnClickListener() {
             @Override public void onClick(View x) { p.reset(); applyAll(); }
         }), new LinearLayout.LayoutParams(-1, -2));
+        // 系统桌面独占能力：隐私空间 / 负一屏无法由第三方桌面实现，给可真正执行的入口
+        LinearLayout c6 = card(v, getString(R.string.sys_title));
+        defaultStateText = new TextView(this);
+        defaultStateText.setTextSize(10f);
+        c6.addView(defaultStateText, new LinearLayout.LayoutParams(-1, -2));
+        subTexts.add(defaultStateText);
+        c6.addView(button(getString(R.string.sys_set_default), new View.OnClickListener() {
+            @Override public void onClick(View x) {
+                if (!SystemLinks.setAsDefault(MainActivity.this))
+                    Toast.makeText(MainActivity.this, R.string.default_tip, Toast.LENGTH_LONG).show();
+            }
+        }), new LinearLayout.LayoutParams(-1, -2));
+        c6.addView(button(getString(R.string.sys_back_to_system), new View.OnClickListener() {
+            @Override public void onClick(View x) {
+                if (!SystemLinks.openHomeChooser(MainActivity.this))
+                    Toast.makeText(MainActivity.this, R.string.sys_no_action, Toast.LENGTH_SHORT).show();
+            }
+        }), new LinearLayout.LayoutParams(-1, -2));
+        c6.addView(button(getString(R.string.sys_privacy), new View.OnClickListener() {
+            @Override public void onClick(View x) {
+                if (!SystemLinks.tryPrivacySpace(MainActivity.this))
+                    Toast.makeText(MainActivity.this, R.string.sys_privacy_hint, Toast.LENGTH_LONG).show();
+            }
+        }), new LinearLayout.LayoutParams(-1, -2));
+        c6.addView(button(getString(R.string.sys_minus_one), new View.OnClickListener() {
+            @Override public void onClick(View x) {
+                if (!SystemLinks.tryMinusOne(MainActivity.this))
+                    Toast.makeText(MainActivity.this, R.string.sys_minus_hint, Toast.LENGTH_LONG).show();
+            }
+        }), new LinearLayout.LayoutParams(-1, -2));
+        c6.addView(button(getString(R.string.sys_privacy_settings), new View.OnClickListener() {
+            @Override public void onClick(View x) {
+                if (!SystemLinks.openAction(MainActivity.this, "android.settings.PRIVACY_SETTINGS"))
+                    SystemLinks.openAppDetails(MainActivity.this);
+            }
+        }), new LinearLayout.LayoutParams(-1, -2));
+        TextView sysHint = new TextView(this);
+        sysHint.setText(R.string.sys_hint);
+        sysHint.setTextSize(10f);
+        sysHint.setPadding(0, dp(8), 0, 0);
+        c6.addView(sysHint, new LinearLayout.LayoutParams(-1, -2));
+        subTexts.add(sysHint);
+
         TextView about = new TextView(this);
         about.setText(R.string.diy_about);
         about.setTextSize(10f);
@@ -696,6 +745,8 @@ public class MainActivity extends Activity {
                     || e.pkg.toLowerCase(Locale.ROOT).contains(q)) drawerApps.add(e);
         }
         if (drawerAdapter != null) drawerAdapter.notifyDataSetChanged();
+        if (drawerTitle != null)
+            drawerTitle.setText(getString(R.string.drawer_title) + " · " + drawerApps.size());
     }
 
     private void rebuildDock() {
@@ -745,6 +796,8 @@ public class MainActivity extends Activity {
         m.getMenu().add(0, 4, 3, R.string.menu_hide);
         m.getMenu().add(0, 5, 4, R.string.menu_info);
         m.getMenu().add(0, 6, 5, R.string.menu_uninstall);
+        m.getMenu().add(0, 7, 6, R.string.sys_set_default);
+        m.getMenu().add(0, 8, 7, R.string.sys_back_to_system);
         m.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
             @Override public boolean onMenuItemClick(android.view.MenuItem item) {
                 switch (item.getItemId()) {
@@ -768,6 +821,8 @@ public class MainActivity extends Activity {
                     }
                     case 5: Apps.info(MainActivity.this, e); break;
                     case 6: Apps.uninstall(MainActivity.this, e); break;
+                    case 7: SystemLinks.setAsDefault(MainActivity.this); break;
+                    case 8: SystemLinks.openHomeChooser(MainActivity.this); break;
                     default: break;
                 }
                 return true;
@@ -810,6 +865,12 @@ public class MainActivity extends Activity {
 
     // ---------- 观感应用 ----------
 
+    private void updateDefaultState() {
+        if (defaultStateText == null) return;
+        boolean held = SystemLinks.isDefaultHome(this);
+        defaultStateText.setText(held ? R.string.sys_state_default : R.string.sys_state_not_default);
+    }
+
     private void applyAll() {
         applyWallpaper();
         applyDimBlur();
@@ -817,6 +878,7 @@ public class MainActivity extends Activity {
         updateTextColors();
         pinnedGrid.setNumColumns(p.cols());
         refreshApps();
+        updateDefaultState();
     }
 
     private void updateGlass() {
@@ -915,6 +977,9 @@ public class MainActivity extends Activity {
 
     private void openDrawer() {
         closeOverlays();
+        // 关键：抽屉与自定义面板是全屏透明层，若不隐藏主屏，时钟/日期/图标/提示文字
+        // 会一起透上来造成整屏字叠字。下层只保留壁纸 + 暗化，玻璃卡正好露出壁纸。
+        homeLayer.setVisibility(View.GONE);
         drawer.setVisibility(View.VISIBLE);
         if (p.anim()) {
             drawer.setAlpha(0f);
@@ -926,6 +991,7 @@ public class MainActivity extends Activity {
 
     private void openDiy() {
         closeOverlays();
+        homeLayer.setVisibility(View.GONE);
         diy.setVisibility(View.VISIBLE);
         if (p.anim()) {
             diy.setAlpha(0f);
@@ -943,6 +1009,8 @@ public class MainActivity extends Activity {
             diy.animate().cancel();
             diy.setVisibility(View.GONE);
         }
+        if (homeLayer != null) homeLayer.setVisibility(View.VISIBLE);
+        updateDefaultState();
     }
 
     @Override
@@ -996,6 +1064,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        updateDefaultState();
         updateClock();
         ui.removeCallbacks(tick);
         ui.postDelayed(tick, 1000L);
@@ -1013,6 +1082,12 @@ public class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == SystemLinks.REQ_ROLE) {
+            updateDefaultState();
+            Toast.makeText(this, SystemLinks.isDefaultHome(this)
+                    ? R.string.sys_state_default : R.string.sys_state_not_default, Toast.LENGTH_SHORT).show();
+            return;
+        }
         if (req == REQ_WALL && res == RESULT_OK && data != null && data.getData() != null) {
             try {
                 getContentResolver().takePersistableUriPermission(data.getData(),
